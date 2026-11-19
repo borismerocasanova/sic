@@ -1,0 +1,20 @@
+# Copie este archivo a deploy/deploy.conf y complete sus datos (deploy.conf NO se sube a ningún repositorio)
+
+# --- Acceso SSH de Hostinger (hPanel > Avanzado > Acceso SSH). El puerto en Hostinger suele ser 65002
+SSH_HOST="123.45.67.89"
+SSH_PORT="65002"
+SSH_USER="u123456789"
+
+# --- Carpetas en el servidor (rutas absolutas; vea la guía)
+# Código del API: FUERA de public_html. El subdominio del API apunta a REMOTE_BACKEND/public
+REMOTE_BACKEND="/home/u123456789/sic/backend"
+# Carpeta del subdominio del frontend (su "document root")
+REMOTE_FRONTEND="/home/u123456789/domains/su-dominio.com/public_html/erp"
+# Respaldos de base de datos y de código
+REMOTE_BACKUPS="/home/u123456789/sic/respaldos"
+
+# --- Binario de PHP en el servidor (en Hostinger suele bastar "php"; si falla, use la ruta de la versión 8.3)
+REMOTE_PHP="php"
+
+# --- URL pública del API (la usa el frontend al compilar)
+API_URL="https://api.su-dominio.com/api/v1"

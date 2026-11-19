@@ -1,0 +1,20 @@
+node_modules/
+dist/
+.env
+backend/writable/*
+!backend/writable/.htaccess
+!backend/writable/index.html
+*.p12
+*.pfx
+
+# Datos del sistema anterior (incluyen claves en texto plano)
+datos/
+
+# Despliegue
+deploy/deploy.conf
+deploy/.stage/
+deploy/salida/
+
+sync-agente/config.ini
+sync-agente/estado.json
+sync-agente/*.log

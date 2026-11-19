@@ -1,0 +1,19 @@
+# MySQL local para desarrollo: docker compose up -d
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: sic-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root_secret
+      MYSQL_DATABASE: sic
+      MYSQL_USER: sic
+      MYSQL_PASSWORD: sic_secret
+      TZ: America/Guayaquil
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-time-zone=-05:00
+    ports:
+      - "3306:3306"
+    volumes:
+      - sic-mysql-data:/var/lib/mysql
+volumes:
+  sic-mysql-data:
