@@ -119,6 +119,23 @@ Ejemplo: `curl -H "X-API-Key: sic_..." -o factura.xml https://api1.sistemas-sic.
 4. Una llave por aplicación, con el permiso mínimo necesario. Si se compromete una llave, regenérela o desactívela desde *Integraciones*.
 
 
+## Usuario y vendedor en las respuestas
+
+Todas las sincronizaciones con datos de operaciones traen los ids de quien las registró (`usuario_id`, el usuario del sistema) y del vendedor (`vendedor_id`, el `id` del empleado; `null` si no hubo vendedor):
+
+| Respuesta | `usuario_id` | `vendedor_id` |
+|---|---|---|
+| `/sync/facturas` | usuario que emitió la factura | vendedor de la factura |
+| `/sync/notas-credito` | usuario que emitió la nota | vendedor de la factura modificada |
+| `/sync/cobros-credito` (y `cobros_credito` dentro de los cierres) | usuario que registró el pago | vendedor de la factura que se paga (`null` en cuentas migradas) |
+| `/sync/planes` | usuario que abrió el plan | no existe a nivel de plan; vea cada factura en `facturas` |
+| `/sync/planes` → `abonos` | usuario que registró el abono o la devolución | — |
+| `/sync/planes` → `facturas` | usuario que emitió la factura | vendedor de la factura |
+| `/sync/cierres-caja` | cajero dueño de la caja (también en `usuario.id`) | — |
+
+El `vendedor_id` es el `id` del empleado vendedor de la factura. Puede ser `null` cuando la venta se hizo con el nombre del usuario o un nombre libre (modo «usuario» de la empresa) sin un empleado vinculado: en ese caso use `usuario_id` y el campo `vendedor` (nombre) de la factura.
+
+
 ## Stock por establecimiento
 
 El stock se controla por establecimiento (agencia). `stock` en las consultas es el total; `stock_establecimientos` trae el detalle `[{"establecimiento": "001", "stock": 12}]`. Los códigos válidos están en `GET /sync/catalogos` (`establecimientos`).

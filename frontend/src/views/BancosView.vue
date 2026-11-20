@@ -144,8 +144,8 @@ async function guardarE() {
         <select id="c-ent" v-model="formC.entidad_id" class="input" required><option value="" disabled>Seleccione…</option><option v-for="e in entidades.filter((x) => x.activo == 1 || x.id == formC.entidad_id)" :key="e.id" :value="e.id">{{ e.nombre }}</option></select></div>
       <div><label for="c-tipo" class="label">Tipo de cuenta</label><select id="c-tipo" v-model="formC.tipo_cuenta" class="input"><option value="CORRIENTE">Corriente</option><option value="AHORROS">Ahorros</option></select></div>
       <div><label for="c-num" class="label">Número de cuenta</label><input id="c-num" v-model="formC.numero" class="input num" required maxlength="30" /></div>
-      <div class="sm:col-span-2"><label for="c-tit" class="label">Titular</label><input id="c-tit" v-model="formC.titular" class="input" placeholder="HOMETRADE S.A." /></div>
-      <div class="sm:col-span-2"><label for="c-ali" class="label">Alias (opcional)</label><input id="c-ali" v-model="formC.alias" class="input" placeholder="Cuenta principal Jomas" /></div>
+      <div class="sm:col-span-2"><label for="c-tit" class="label">Titular</label><input id="c-tit" v-model="formC.titular" class="input" placeholder="EMPRESA S.A." /></div>
+      <div class="sm:col-span-2"><label for="c-ali" class="label">Alias (opcional)</label><input id="c-ali" v-model="formC.alias" class="input" placeholder="Cuenta principal" /></div>
       <label v-if="formC.id" class="flex items-center gap-2 text-sm sm:col-span-2"><input v-model="formC.activo" type="checkbox" class="size-[18px] accent-brand" /> Cuenta activa (se ofrece al cobrar)</label>
     </form>
     <template #footer><button type="button" class="btn-ghost" @click="formC = null">Cancelar</button><button type="submit" form="form-cta" class="btn-primary">Guardar</button></template>

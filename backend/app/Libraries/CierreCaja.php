@@ -34,7 +34,7 @@ class CierreCaja
 
         return [
             'numero' => 'CC-' . str_pad((string) $s['id'], 6, '0', STR_PAD_LEFT), 'sesion_id' => (int) $s['id'],
-            'usuario' => ['id' => (int) $u['id'], 'nombre' => $u['nombre']],
+            'usuario_id' => (int) $u['id'], 'usuario' => ['id' => (int) $u['id'], 'nombre' => $u['nombre']],
             'establecimiento' => $ag['establecimiento'] ?? null, 'agencia' => $ag['agencia'] ?? null, 'punto_emision' => $ag['punto_emision'] ?? null,
             'fecha_apertura' => $s['fecha_apertura'], 'fecha_cierre' => $s['fecha_cierre'],
             'efectivo_inicial' => $f2($s['monto_apertura']),

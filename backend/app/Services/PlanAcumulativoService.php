@@ -324,7 +324,7 @@ class PlanAcumulativoService
             $d['precio_minimo'] = $prod ? Precios::minimoEfectivo($prod, Precios::margenMinimo()) : null; // sin IVA
         }
         unset($d);
-        $p['facturas'] = $this->db->query("SELECT v.id, v.numero, v.fecha_emision, v.importe_total, v.estado,
+        $p['facturas'] = $this->db->query("SELECT v.id, v.numero, v.fecha_emision, v.importe_total, v.estado, v.usuario_id, v.vendedor_empleado_id,
             (SELECT COALESCE(SUM(vp.total), 0) FROM venta_pagos vp WHERE vp.venta_id = v.id AND vp.plan_abono_id IS NOT NULL) AS pagado_con_plan
             FROM ventas v WHERE v.plan_id = ? ORDER BY v.id", [$id])->getResultArray();
         $p['acumulado']  = $this->abonado($id);
