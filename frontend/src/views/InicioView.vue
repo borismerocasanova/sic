@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import Icon from '../components/Icon.vue'
-import { inicio, modulosVisibles, opcionPorRuta, opcionesRapidas } from '../lib/menu'
+import { filasDeModulo, inicio, modulosVisibles, opcionPorRuta, opcionesRapidas } from '../lib/menu'
 import { useAuth } from '../stores/auth'
 import { useMenu } from '../stores/menu'
 
@@ -54,12 +54,19 @@ const alternar = (to) => menu.alternarFavorito(to, auth.user.id)
             <span><span class="block text-lg font-bold text-ink">{{ m.label }}</span><span class="text-xs text-muted">{{ m.items.length }} {{ m.items.length === 1 ? 'opción' : 'opciones' }}</span></span>
           </RouterLink>
           <ul class="mt-4 flex flex-col">
-            <li v-for="i in m.items" :key="i.to" class="group flex items-center">
+            <template v-for="i in filasDeModulo(m, menu.gruposAbiertos)" :key="i.tipo === 'grupo' ? i.id : i.to">
+            <li v-if="i.tipo === 'grupo'">
+              <button type="button" class="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-[15px] font-semibold text-ink-2 hover:bg-canvas hover:text-ink" :aria-expanded="i.abierto" @click="menu.alternarGrupo(i.id, auth.user.id)">
+                <Icon :name="i.icon" :size="16" class="text-muted" /><span class="flex-1">{{ i.label }}</span><span class="text-xs font-normal text-muted">{{ i.cantidad }}</span><Icon name="chevron" :size="14" class="text-muted transition-transform" :class="i.abierto ? 'rotate-180' : ''" />
+              </button>
+            </li>
+            <li v-else class="group flex items-center" :class="i.hijo ? 'ml-4 border-l border-line pl-1' : ''">
               <RouterLink :to="i.to" class="flex min-h-10 flex-1 items-center gap-2.5 rounded-lg px-2 text-[15px] text-ink-2 no-underline hover:bg-canvas hover:text-ink"><Icon :name="i.icon" :size="16" class="text-muted" />{{ i.label }}</RouterLink>
               <button type="button" class="grid size-10 shrink-0 cursor-pointer place-items-center opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 max-md:opacity-100" :class="esFav(i.to) ? '!opacity-100' : ''" :aria-label="esFav(i.to) ? `Quitar ${i.label} de favoritos` : `Agregar ${i.label} a favoritos`" :aria-pressed="esFav(i.to)" @click="alternar(i.to)">
                 <Icon name="star" :size="18" :class="esFav(i.to) ? 'fill-amber stroke-amber text-amber' : 'text-muted'" />
               </button>
             </li>
+            </template>
           </ul>
         </article>
       </div>

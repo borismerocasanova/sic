@@ -50,7 +50,7 @@ const mes = new Date().toLocaleDateString('es-EC', { month: 'long', year: 'numer
         </div>
         <div class="flex flex-wrap justify-center gap-2">
           <template v-if="opera">
-            <RouterLink to="/pos" class="btn-accent"><Icon name="plus" :size="18" /> Nueva venta</RouterLink>
+            <RouterLink data-atajo="nuevo" to="/pos" class="btn-accent"><Icon name="plus" :size="18" /> Nueva venta</RouterLink>
             <RouterLink to="/ventas" class="btn-outline">Ver ventas</RouterLink>
           </template>
           <template v-else>

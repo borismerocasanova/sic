@@ -79,7 +79,7 @@ async function guardarCargo() {
         <div class="w-full flex-1 sm:min-w-[220px]"><label for="em-q" class="label">Buscar</label><input id="em-q" v-model="q" class="input" placeholder="Nombre, cédula o correo" /></div>
         <div class="w-full sm:w-48"><label for="em-c" class="label">Cargo</label><select id="em-c" v-model="cargoFiltro" class="input"><option value="">Todos</option><option v-for="c in cargos" :key="c.id" :value="c.id">{{ c.nombre }}</option></select></div>
         <label class="flex h-11 items-center gap-2 text-sm"><input v-model="verInactivos" type="checkbox" class="size-[18px] accent-brand" /> Incluir inactivos</label>
-        <button type="button" class="btn-primary h-11 w-full sm:w-auto" @click="nuevo"><Icon name="plus" :size="18" /> Nuevo empleado</button>
+        <button data-atajo="nuevo" type="button" class="btn-primary h-11 w-full sm:w-auto" @click="nuevo"><Icon name="plus" :size="18" /> Nuevo empleado</button>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full min-w-[720px] border-collapse text-sm">

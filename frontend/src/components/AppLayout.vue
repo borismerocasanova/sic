@@ -30,12 +30,27 @@ prefs.cargar(auth.user.id) // preferencias de apariencia del usuario
 menu.cargar(auth.user.id) // antes del watch, para no pisar los recientes guardados
 watch(() => route.path, (path) => menu.visitar(path, auth.user.id), { immediate: true })
 
-// Ctrl/Cmd + K abre la paleta desde cualquier pantalla
+// Atajos de teclado: Ctrl/Cmd + K abre la paleta; F2 = nuevo registro; F3 = imprimir.
+// F2/F3 accionan el primer botón visible marcado con data-atajo="nuevo" | "imprimir" (dentro del diálogo abierto, si lo hay).
+const ACCION_F = { F2: 'nuevo', F3: 'imprimir' }
+function accionar(nombre) {
+  const dialogos = [...document.querySelectorAll('dialog[open], [role="dialog"], [aria-modal="true"]')]
+  const alcance = dialogos.length ? dialogos[dialogos.length - 1] : document
+  const el = [...alcance.querySelectorAll(`[data-atajo="${nombre}"]`)]
+    .find((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true' && b.getClientRects().length > 0)
+  if (!el) return false
+  el.click()
+  return true
+}
 const atajo = (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     menu.paleta ? menu.cerrarPaleta() : menu.abrirPaleta()
+    return
   }
+  const nombre = ACCION_F[e.key]
+  if (!nombre || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat || menu.paleta) return
+  if (accionar(nombre)) e.preventDefault() // sin acción aplicable en la pantalla, la tecla conserva su función del navegador
 }
 onMounted(() => window.addEventListener('keydown', atajo))
 onBeforeUnmount(() => window.removeEventListener('keydown', atajo))

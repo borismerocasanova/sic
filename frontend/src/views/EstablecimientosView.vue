@@ -93,7 +93,7 @@ const proximo = (p) => String(Number(p.ultimo_secuencial) + 1).padStart(9, '0')
       <p class="max-w-2xl text-sm text-muted">
         Cada establecimiento corresponde a una agencia registrada en el SRI (serie <span class="num">001</span>, <span class="num">002</span>…). Dentro de cada uno, los puntos de emisión llevan su propia numeración de facturas.
       </p>
-      <button type="button" class="btn-primary" @click="nuevoE"><Icon name="plus" :size="18" /> Nuevo establecimiento</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary" @click="nuevoE"><Icon name="plus" :size="18" /> Nuevo establecimiento</button>
     </div>
 
     <p v-if="cargando" class="text-muted">Cargando…</p>

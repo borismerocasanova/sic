@@ -167,7 +167,7 @@ onMounted(async () => {
   <section class="card flex flex-col gap-4 p-4 sm:p-5">
     <div class="flex flex-wrap items-end gap-3">
       <div class="w-full flex-1 sm:min-w-[240px]"><label for="gr-q" class="label">Buscar</label><input id="gr-q" v-model="q" class="input" placeholder="N° de guía, destinatario, transportista, placa o factura" /></div>
-      <button type="button" class="btn-primary h-11 w-full sm:w-auto" @click="nueva()"><Icon name="plus" :size="18" /> Nueva guía de remisión</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary h-11 w-full sm:w-auto" @click="nueva()"><Icon name="plus" :size="18" /> Nueva guía de remisión</button>
     </div>
     <p class="text-sm text-muted">Para una venta, también puede crearla desde el detalle de la factura en Ventas y facturación. Se envían al SRI desde Comprobantes electrónicos.</p>
 

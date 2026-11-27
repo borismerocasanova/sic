@@ -58,7 +58,7 @@ const tipos = { '04': 'RUC', '05': 'Cédula', '06': 'Pasaporte', '08': 'Identifi
   <section class="card flex flex-col gap-4 p-4 sm:p-5">
     <div class="flex flex-wrap items-end gap-3">
       <div class="w-full flex-1 sm:min-w-[240px]"><label for="pv-q" class="label">Buscar</label><input id="pv-q" v-model="q" class="input" placeholder="Razón social, nombre comercial o RUC" /></div>
-      <button type="button" class="btn-primary h-11 w-full sm:w-auto" @click="nuevo"><Icon name="plus" :size="18" /> Nuevo proveedor</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary h-11 w-full sm:w-auto" @click="nuevo"><Icon name="plus" :size="18" /> Nuevo proveedor</button>
     </div>
     <div class="overflow-x-auto">
       <table class="w-full min-w-[640px] border-collapse text-sm">

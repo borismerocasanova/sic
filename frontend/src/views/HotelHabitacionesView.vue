@@ -29,7 +29,7 @@ async function estado(h, e) {
     <div class="card p-4 sm:p-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 class="text-base font-bold">Tipos de habitación y tarifas</h2>
-        <button v-if="administra" type="button" class="btn-primary h-10" @click="router.push('/hotel/tipos/nuevo')"><Icon name="plus" :size="18" /> Nuevo tipo</button>
+        <button data-atajo="nuevo" v-if="administra" type="button" class="btn-primary h-10" @click="router.push('/hotel/tipos/nuevo')"><Icon name="plus" :size="18" /> Nuevo tipo</button>
       </div>
       <p v-if="!tipos.length" class="py-6 text-center text-sm text-muted">Cree primero los tipos (Sencilla, Doble, Suite…). Cada tipo factura un servicio de hospedaje creado en Productos.</p>
       <div v-else class="mt-3 overflow-x-auto">

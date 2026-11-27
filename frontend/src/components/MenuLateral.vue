@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { homePorRol, inicio, moduloDe, modulosVisibles, opcionPorRuta } from '../lib/menu'
+import { entradasDeModulo, filasDeModulo, homePorRol, inicio, moduloDe, modulosVisibles, opcionPorRuta, rutaActiva } from '../lib/menu'
 import { useAuth } from '../stores/auth'
 import { useMenu } from '../stores/menu'
 import { usePreferencias } from '../stores/preferencias'
@@ -21,8 +21,14 @@ watch(activo, (m) => { if (m) abierto.value = m.id })
 const plegado = computed(() => prefs.lateralPlegado)
 const favoritos = computed(() => menu.favoritos.map((to) => opcionPorRuta(to, auth)).filter((o) => o && o.to !== '/inicio'))
 
-const enRuta = (to) => (to === '/' ? route.path === '/' : route.path === to || route.path.startsWith(to + '/'))
+const enRuta = (to) => rutaActiva(route.path, to)
 const cls = (a) => (a ? 'bg-brand font-semibold text-white' : 'text-[#cdd4e2] hover:bg-white/10')
+
+// Un grupo (p. ej. «Reportes») se abre solo cuando se entra a una de sus opciones; el usuario puede expandirlo o contraerlo cuando quiera
+function abrirGrupoActivo() {
+  for (const m of modulos.value) for (const e of entradasDeModulo(m)) if (e.tipo === 'grupo' && e.items.some((i) => enRuta(i.to))) menu.abrirGrupo(e.id, auth.user.id)
+}
+watch(() => route.path, abrirGrupoActivo, { immediate: true })
 
 function clickModulo(m) {
   if (plegado.value || props.soloModulos) { router.push(m.items[0].to); return }
@@ -55,7 +61,14 @@ function clickModulo(m) {
         <Icon :name="m.icon" :size="20" /><template v-if="!plegado"><span class="flex-1">{{ m.label }}</span><Icon v-if="!soloModulos" name="chevron" :size="16" class="transition-transform" :class="abierto === m.id ? 'rotate-180' : ''" /></template>
       </button>
       <ul v-if="!plegado && !soloModulos && abierto === m.id" class="ml-5 flex flex-col gap-0.5 border-l border-white/15 pl-3">
-        <li v-for="i in m.items" :key="i.to"><RouterLink :to="i.to" class="flex h-10 items-center gap-2.5 rounded-lg px-3 text-sm no-underline" :class="cls(enRuta(i.to))"><Icon :name="i.icon" :size="16" />{{ i.label }}</RouterLink></li>
+        <template v-for="r in filasDeModulo(m, menu.gruposAbiertos)" :key="r.tipo === 'grupo' ? r.id : r.to">
+          <li v-if="r.tipo === 'grupo'">
+            <button type="button" class="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 text-left text-sm hover:bg-white/10" :class="r.abierto ? 'font-semibold text-white' : 'text-[#cdd4e2]'" :aria-expanded="r.abierto" :aria-controls="`grp-${r.id}`" @click="menu.alternarGrupo(r.id, auth.user.id)">
+              <Icon :name="r.icon" :size="16" /><span class="flex-1">{{ r.label }}</span><span class="text-xs text-[#a3aec4]">{{ r.cantidad }}</span><Icon name="chevron" :size="14" class="transition-transform" :class="r.abierto ? 'rotate-180' : ''" />
+            </button>
+          </li>
+          <li v-else :class="r.hijo ? 'ml-4 border-l border-white/15 pl-2' : ''"><RouterLink :to="r.to" class="flex h-10 items-center gap-2.5 rounded-lg px-3 text-sm no-underline" :class="cls(enRuta(r.to))"><Icon :name="r.icon" :size="16" />{{ r.label }}</RouterLink></li>
+        </template>
       </ul>
     </div>
 

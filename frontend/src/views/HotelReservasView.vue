@@ -28,7 +28,7 @@ watch(q, () => { clearTimeout(timer); timer = setTimeout(cargar, 300) })
         <div class="flex gap-1" role="tablist"><button v-for="[v, l] in estados" :key="v" type="button" role="tab" :aria-selected="estado === v" class="h-10 cursor-pointer rounded-ctl border px-3 text-sm font-medium" :class="estado === v ? 'border-brand bg-brand-tint text-brand-deep' : 'border-line'" @click="estado = v">{{ l }}</button></div>
         <div><label for="hr-q" class="label">Buscar</label><input id="hr-q" v-model="q" class="input" placeholder="Huésped, cédula, N° o habitación" autocomplete="off" /></div>
       </div>
-      <button type="button" class="btn-primary" @click="router.push('/hotel/reservas/nueva')"><Icon name="plus" :size="18" /> Nueva reserva</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary" @click="router.push('/hotel/reservas/nueva')"><Icon name="plus" :size="18" /> Nueva reserva</button>
     </div>
     <div class="card overflow-x-auto p-2 sm:p-4">
       <p v-if="data && !data.items.length" class="py-8 text-center text-sm text-muted">No hay reservas con ese criterio.</p>

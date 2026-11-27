@@ -47,6 +47,7 @@ const pvpD = (d) => Math.round(listaD(d) * (1 - Number(d.descuento_pct || 0) / 1
     <dl class="grid gap-3 text-sm sm:grid-cols-2">
       <div><dt class="text-muted">Cliente</dt><dd class="font-medium">{{ detalle.cliente }}</dd><dd class="num text-xs text-muted">{{ detalle.identificacion }}</dd></div>
       <div><dt class="text-muted">Creado</dt><dd>{{ fmtDateTime(detalle.fecha) }} · {{ detalle.usuario }}</dd></div>
+      <div><dt class="text-muted">Vendedor</dt><dd class="font-medium">{{ detalle.vendedor || '—' }}</dd></div>
       <div v-if="detalle.observaciones" class="sm:col-span-2"><dt class="text-muted">Observaciones</dt><dd class="break-words">{{ detalle.observaciones }}</dd></div>
       <div v-if="detalle.motivo_cancelacion" class="sm:col-span-2"><dt class="text-muted">Motivo de cancelación</dt><dd>{{ detalle.motivo_cancelacion }}</dd></div>
     </dl>

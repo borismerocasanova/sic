@@ -132,6 +132,6 @@ const txtDif = (d) => (Math.abs(Number(d)) < 0.005 ? 'Cuadra' : Number(d) > 0 ? 
     </template>
 
     <p v-if="detalle.observaciones" class="mt-4 text-sm"><span class="text-muted">Observaciones:</span> {{ detalle.observaciones }}</p>
-    <div class="mt-5 flex justify-end"><button type="button" class="btn-outline" @click="imprimirCierreCaja(detalle.sesion_id)">Imprimir recibo del cierre</button></div>
+    <div class="mt-5 flex justify-end"><button type="button" class="btn-outline" data-atajo="imprimir" @click="imprimirCierreCaja(detalle.sesion_id)">Imprimir recibo del cierre</button></div>
   </DrawerDialog>
 </template>

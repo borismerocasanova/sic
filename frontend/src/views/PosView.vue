@@ -13,6 +13,8 @@ import { useAuth } from '../stores/auth'
 import { useToast } from '../stores/toast'
 import { useDialogo } from '../stores/dialogo'
 
+// «Punto de venta» emite facturas electrónicas; «Nueva nota de venta» usa la misma pantalla con documento = NOTA_VENTA
+const props = defineProps({ documento: { type: String, default: 'FACTURA' } })
 const toast = useToast()
 const dialogo = useDialogo()
 const auth = useAuth()
@@ -189,12 +191,14 @@ const efectivoVentas = computed(() => (caja.value?.por_forma_pago ?? []).find((x
 const difOtro = (o) => Math.round(((otrosContado.value[o.codigo] === '' || otrosContado.value[o.codigo] == null ? o.esperado : Number(otrosContado.value[o.codigo])) - o.esperado) * 100) / 100
 const observaciones = ref('')
 const recibo = ref(null)
+// Nota de venta: documento interno, precio final de los productos sin desglose de IVA, sin factura electrónica
+const esNota = computed(() => props.documento === 'NOTA_VENTA')
 const resumenCierre = ref(null)
 
 const totales = computed(() => calcularTotales(carrito.value))
 const exigeCliente = computed(() => cat.value.exigir_cliente && cliente.value.tipo_identificacion === '07') // falta elegir un cliente identificado
 const excedeCF = computed(
-  () => cliente.value.tipo_identificacion === '07' && totales.value.total > cat.value.limite_consumidor_final,
+  () => !esNota.value && cliente.value.tipo_identificacion === '07' && totales.value.total > cat.value.limite_consumidor_final, // la nota de venta no tiene el tope de consumidor final
 )
 
 // ---------- Carga
@@ -381,13 +385,16 @@ async function onEnterBusqueda() {
 }
 
 // ---------- Caja
+const abriendoCaja = ref(false)
 async function abrirCaja() {
+  if (abriendoCaja.value) return // evita abrir dos veces con doble clic o Enter repetido
+  abriendoCaja.value = true
   try {
     caja.value = (await api.post('/caja/abrir', { monto_apertura: usaCaja.value ? montoApertura.value : 0, punto_emision_id: puntoSel.value })).data.sesion
     modal.value = null
     toast.ok('Caja abierta.')
     cargarProductos()
-  } catch (e) { toast.error(errorMessage(e)) }
+  } catch (e) { toast.error(errorMessage(e)) } finally { abriendoCaja.value = false }
 }
 watch(bodegaSel, async (nueva, anterior) => {
   if (!anterior || modoBodega.value !== 'ELEGIR') return
@@ -469,7 +476,7 @@ const tarjetaCompleta = (p) => !esTarjeta(p) || (!!p.tarjeta?.tipo && (!tarjetaO
 const docCompleto = (p) => tarjetaCompleta(p)
   && (!requiereDoc(p) || (p.doc.numero.trim().length >= 3 && p.doc.fecha && p.doc.entidad_origen_id && (p.codigo === 'CH' || p.doc.cuenta_empresa_id)))
 // Ventas de monto alto: el pago debe hacerse por el sistema financiero (no efectivo)
-const exigeFinanciero = computed(() => cat.value.monto_sistema_financiero > 0 && totales.value.total >= cat.value.monto_sistema_financiero)
+const exigeFinanciero = computed(() => !esNota.value && cat.value.monto_sistema_financiero > 0 && totales.value.total >= cat.value.monto_sistema_financiero)
 const permiteCredito = computed(() => cliente.value.tipo_identificacion !== '07' && !!credito.value)
 const formasDisponibles = computed(() => [...(exigeFinanciero.value ? cat.value.formas_pago.filter((f) => true) : cat.value.formas_pago), ...(permiteCredito.value ? [FORMA_CREDITO] : [])])
 const formaInicial = () => (exigeFinanciero.value ? (formasDisponibles.value.find((f) => f.requiere_documento == 1) ?? formasDisponibles.value[0]).codigo : '01')
@@ -514,6 +521,7 @@ async function confirmarVenta() {
     const enviados = pagos.value.filter((p) => Number(p.monto) > 0)
     const { data } = await api.post('/ventas', {
       cliente_id: cliente.value.id,
+      tipo_documento: esNota.value ? 'NOTA_VENTA' : undefined,
       proforma_id: proforma.value?.id,
       items: carrito.value.map((l) => ({ producto_id: l.producto.id, cantidad: l.cantidad, ...(proforma.value ? { descuento: l.descuento } : l.pct > 0 ? { descuento_pct: l.pct } : {}) })),
       observaciones: obsVenta.value.trim() || undefined,
@@ -527,7 +535,7 @@ async function confirmarVenta() {
         tarjeta: esTarjeta(p) ? { tipo: p.tarjeta.tipo, voucher: p.tarjeta.voucher.trim() || undefined, lote: p.tarjeta.lote.trim() || undefined, banco_id: p.tarjeta.banco_id || undefined } : undefined,
       })),
     })
-    recibo.value = { ...data, cliente: cliente.value.razon_social, items: carrito.value.length }
+    recibo.value = { ...data, cliente: cliente.value.razon_social, items: carrito.value.length, esNota: esNota.value }
 
     // Imágenes de los comprobantes: se suben una vez creada la venta (los pagos con documento van en el mismo orden)
     const conDoc = data.pagos.filter((x) => x.requiere_documento)
@@ -611,7 +619,7 @@ function nuevaVenta() { modal.value = null; recibo.value = null; buscador.value?
         <label for="m-ap" class="label">Efectivo inicial (USD)</label>
         <input id="m-ap" v-model="montoApertura" class="input num h-12 text-lg" inputmode="decimal" @keyup.enter="abrirCaja" />
       </div>
-      <button type="button" class="btn-primary mt-5 h-12 w-full" :disabled="!puntoSel || sinPunto" @click="abrirCaja">{{ usaCaja ? 'Abrir caja' : 'Continuar' }}</button>
+      <button type="button" class="btn-primary mt-5 h-12 w-full" :disabled="!puntoSel || sinPunto || abriendoCaja" @click="abrirCaja">{{ usaCaja ? 'Abrir caja' : 'Continuar' }}</button>
     </div>
   </div>
 
@@ -763,7 +771,7 @@ function nuevaVenta() { modal.value = null; recibo.value = null; buscador.value?
           <span class="flex items-center gap-3"><button type="button" class="cursor-pointer text-[13px] font-semibold text-bad-ink hover:underline" @click="quitarProforma">Quitar</button><button type="button" class="relative grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border hover:bg-canvas" :class="ordenCompra || ordenArchivo ? 'border-brand bg-brand-tint text-brand-deep' : 'border-line-3 text-muted'" :title="ordenCompra || ordenArchivo ? `Orden de compra${ordenCompra ? ': ' + ordenCompra : ''}${ordenArchivo ? ' · con archivo' : ''}` : 'Orden de compra del cliente (opcional)'" aria-label="Orden de compra del cliente" @click="modal = 'orden'"> <Icon name="factura" :size="16" /> <span v-if="ordenCompra || ordenArchivo" class="absolute -right-1 -top-1 size-2.5 rounded-full bg-ok ring-2 ring-surface"></span> </button> </span>
         </div>
         <div v-else class="flex items-center justify-between gap-2 border-b border-line px-4 py-2">
-          <button type="button" class="cursor-pointer text-[13px] font-semibold text-brand-deep hover:underline" @click="abrirOrdenes">Cargar orden de venta…</button>
+          <button v-if="!esNota" type="button" class="cursor-pointer text-[13px] font-semibold text-brand-deep hover:underline" @click="abrirOrdenes">Cargar orden de venta…</button><span v-else class="text-[13px] font-semibold text-brand-deep">Nota de venta</span>
           <button type="button" class="relative grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border hover:bg-canvas" :class="ordenCompra || ordenArchivo ? 'border-brand bg-brand-tint text-brand-deep' : 'border-line-3 text-muted'" :title="ordenCompra || ordenArchivo ? `Orden de compra${ordenCompra ? ': ' + ordenCompra : ''}${ordenArchivo ? ' · con archivo' : ''}` : 'Orden de compra del cliente (opcional)'" aria-label="Orden de compra del cliente" @click="modal = 'orden'"> <Icon name="factura" :size="16" /> <span v-if="ordenCompra || ordenArchivo" class="absolute -right-1 -top-1 size-2.5 rounded-full bg-ok ring-2 ring-surface"></span> </button> 
         </div>
 
@@ -790,13 +798,14 @@ function nuevaVenta() { modal.value = null; recibo.value = null; buscador.value?
       </section>
 
       <section class="flex flex-col gap-2 rounded-card bg-navy p-5 text-white">
-        <div v-for="g in totales.porTarifa" :key="g.tarifa" class="flex justify-between text-sm text-[#c9d0de]">
+        <p v-if="esNota" class="rounded-lg bg-white/10 px-3 py-2 text-[13px] text-[#c9d0de]"><b class="text-white">Nota de venta</b>: documento interno, sin factura electrónica. El total es el precio final de los productos (IVA incluido, sin desglose).</p>
+        <div v-for="g in (esNota ? [] : totales.porTarifa)" :key="g.tarifa" class="flex justify-between text-sm text-[#c9d0de]">
           <span>Subtotal {{ g.tarifa }}%</span><span class="num">{{ fmtMoney(g.base) }}</span>
         </div>
         <div v-if="totales.descuento" class="flex justify-between text-sm text-[#ffd9c4]"><span>Descuento aplicado ({{ ((totales.descuento / (totales.sinImpuestos + totales.descuento)) * 100).toFixed(2) }}%)</span><span class="num">−{{ fmtMoney(totales.descuento) }}</span></div>
-        <div class="flex justify-between text-sm text-[#c9d0de]"><span>IVA</span><span class="num">{{ fmtMoney(totales.iva) }}</span></div>
+        <div v-if="!esNota" class="flex justify-between text-sm text-[#c9d0de]"><span>IVA</span><span class="num">{{ fmtMoney(totales.iva) }}</span></div>
         <div class="my-1 h-px bg-white/15" />
-        <div class="flex items-baseline justify-between"><span class="flex items-center gap-1.5 text-base font-semibold">Total<button v-if="!proforma && carrito.length" type="button" class="grid size-7 cursor-pointer place-items-center rounded-md text-white/50 hover:bg-white/10 hover:text-white focus-visible:text-white" aria-label="Descuento sobre el total" title="Descuento sobre el total" @click="ajusteTotal = true"><Icon name="tag" :size="15" /></button></span><span class="num text-3xl">{{ fmtMoney(totales.total) }}</span></div>
+        <div class="flex items-baseline justify-between"><span class="flex items-center gap-1.5 text-base font-semibold">{{ esNota ? 'Total (IVA incluido)' : 'Total' }}<button v-if="!proforma && carrito.length" type="button" class="grid size-7 cursor-pointer place-items-center rounded-md text-white/50 hover:bg-white/10 hover:text-white focus-visible:text-white" aria-label="Descuento sobre el total" title="Descuento sobre el total" @click="ajusteTotal = true"><Icon name="tag" :size="15" /></button></span><span class="num text-3xl">{{ fmtMoney(totales.total) }}</span></div>
         <p v-if="sinStock.length" class="mt-1 rounded-lg bg-accent/20 px-3 py-2 text-[13px] text-[#ffd9c4]" role="alert">
           No hay stock suficiente de: {{ sinStock.map((l) => l.producto.nombre).join(', ') }}. No se pueden vender productos sin existencias.
         </p>
@@ -928,20 +937,22 @@ function nuevaVenta() { modal.value = null; recibo.value = null; buscador.value?
   <ModalDialog v-if="modal === 'recibo' && recibo" title="Venta registrada" width="500px" :closable="false">
     <div class="flex flex-col items-center gap-1 text-center">
       <span class="mb-2 grid size-14 place-items-center rounded-full bg-ok-tint text-ok"><Icon name="check" :size="28" /></span>
-      <div class="num text-lg font-medium">Factura {{ recibo.numero }}</div>
+      <div class="num text-lg font-medium">{{ recibo.esNota ? 'Nota de venta' : 'Factura' }} {{ recibo.numero }}</div>
       <div class="num text-4xl">{{ fmtMoney(recibo.importe_total) }}</div>
       <div v-if="recibo.vuelto > 0" class="mt-1 text-lg">Vuelto: <b class="num text-ok-ink">{{ fmtMoney(recibo.vuelto) }}</b></div>
       <div class="mt-3 text-sm text-muted">{{ recibo.cliente }}</div>
     </div>
-    <div class="mt-5 rounded-ctl bg-canvas p-3">
+    <div v-if="recibo.esNota" class="mt-5 rounded-ctl bg-canvas p-3 text-center text-sm text-ink-2">Documento interno sin valor tributario. Imprima el recibo para el cliente.</div>
+    <div v-else class="mt-5 rounded-ctl bg-canvas p-3">
       <div class="text-xs font-semibold uppercase tracking-wider text-muted">Clave de acceso</div>
       <div class="num mt-1 break-all text-[13px]">{{ recibo.clave_acceso }}</div>
       <div class="mt-2"><span class="badge bg-warn-tint text-warn-ink">Pendiente de autorización SRI</span></div>
     </div>
     <template #footer>
-      <button type="button" class="btn-outline" @click="imprimirRecibo(recibo.id)"><Icon name="factura" :size="16" /> Imprimir recibo</button>
-      <button type="button" class="btn-outline" @click="abrirRide(recibo.id)"><Icon name="download" :size="16" /> RIDE (PDF)</button>
-      <button type="button" class="btn-primary w-full sm:w-auto" autofocus @click="nuevaVenta">Nueva venta</button>
+      <button type="button" class="btn-outline" data-atajo="imprimir" @click="imprimirRecibo(recibo.id)"><Icon name="factura" :size="16" /> Imprimir recibo</button>
+      <RouterLink v-if="auth.user?.modulos?.includes('entregas') && auth.can('admin', 'supervisor', 'cajero')" :to="`/entregas/${recibo.id}`" class="btn-outline"><Icon name="inventario" :size="16" /> Registrar entrega</RouterLink>
+      <button v-if="!recibo.esNota" type="button" class="btn-outline" @click="abrirRide(recibo.id)"><Icon name="download" :size="16" /> RIDE (PDF)</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary w-full sm:w-auto" autofocus @click="nuevaVenta">Nueva venta</button>
     </template>
   </ModalDialog>
 
@@ -1052,7 +1063,7 @@ function nuevaVenta() { modal.value = null; recibo.value = null; buscador.value?
         <button type="button" class="btn-primary" :disabled="totalContado === null" @click="cerrarCaja">Cerrar caja</button>
       </template>
       <template v-else>
-        <button type="button" class="btn-outline" @click="imprimirCierreCaja(resumenCierre.sesion_id)"><Icon name="factura" :size="16" /> Imprimir recibo</button>
+        <button type="button" class="btn-outline" data-atajo="imprimir" @click="imprimirCierreCaja(resumenCierre.sesion_id)"><Icon name="factura" :size="16" /> Imprimir recibo</button>
         <button type="button" class="btn-primary" @click="modal = null">Listo</button>
       </template>
     </template>

@@ -73,7 +73,7 @@ async function guardarE() {
           <h2 class="text-lg font-bold">Cuentas bancarias de la empresa</h2>
           <p class="text-sm text-muted">Cuentas que reciben los depósitos y transferencias de los clientes. Se eligen al cobrar con «Otros con utilización del sistema financiero».</p>
         </div>
-        <button type="button" class="btn-primary" @click="nuevaC"><Icon name="plus" :size="18" /> Nueva cuenta</button>
+        <button data-atajo="nuevo" type="button" class="btn-primary" @click="nuevaC"><Icon name="plus" :size="18" /> Nueva cuenta</button>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full min-w-[720px] border-collapse text-sm">

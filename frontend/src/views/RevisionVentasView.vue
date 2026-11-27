@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import FiltrosDrawer from '../components/FiltrosDrawer.vue'
+import FacturaCambios from '../components/FacturaCambios.vue'
 import Icon from '../components/Icon.vue'
 import { api, errorMessage } from '../lib/api'
 import { descargarCsv } from '../lib/documentos'
@@ -54,6 +55,15 @@ const describir = (k, v) => ({
 const maxImporte = computed(() => Math.max(1, ...(data.value?.items ?? []).map((i) => Number(pestana.value === 'productos' && f.value.orden === 'cantidad' ? i.cantidad : i.importe))))
 const paginas = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / 50)))
 const verAgencias = computed(() => (cat.value.establecimientos?.length ?? 0) > 1)
+// Detalle desplegable de cada factura anulada / editada (se consulta al abrirlo)
+const abiertos = ref({})
+const detalles = ref({})
+async function alternar(id) {
+  abiertos.value = { ...abiertos.value, [id]: !abiertos.value[id] }
+  if (abiertos.value[id] && !detalles.value[id]) {
+    try { detalles.value = { ...detalles.value, [id]: (await api.get(`/ventas/reportes/anulaciones/${id}`)).data } } catch (e) { abiertos.value = { ...abiertos.value, [id]: false }; toast.error(errorMessage(e)) }
+  }
+}
 const fecha = (s) => (s ? String(s).slice(0, 10) : '')
 const maxPct = computed(() => Math.max(1, ...(data.value?.por?.cajero ?? []).map((x) => Number(x.pct))))
 const orden = ['0-5', '5-10', '10-20', '20-30', '30+']
@@ -227,6 +237,9 @@ const maxRango = computed(() => Math.max(1, ...rangos.value.map((r) => Number(r.
             <p class="text-xs text-muted">{{ fecha(i.fecha_emision) }} · {{ i.cliente }} · Cajero {{ i.cajero }}<template v-if="verAgencias"> · {{ i.agencia }}</template></p>
             <p v-if="i.estado === 'ANULADA'" class="mt-1">Anulada el {{ fecha(i.anulada_at) }} por <b>{{ i.anulada_por || '—' }}</b>: {{ i.motivo_anulacion || 'sin motivo' }}</p>
             <p v-else class="mt-1">Última edición {{ fecha(i.editada_at) }} por <b>{{ i.editada_por || '—' }}</b></p>
+            <button type="button" class="mt-1 cursor-pointer text-sm font-medium text-brand-deep underline" :aria-expanded="!!abiertos[i.id]" @click="alternar(i.id)">{{ abiertos[i.id] ? 'Ocultar detalle' : i.estado === 'ANULADA' ? 'Ver datos de la factura' : 'Ver qué se cambió' }}</button>
+            <FacturaCambios v-if="abiertos[i.id] && detalles[i.id]" :d="detalles[i.id]" />
+            <p v-else-if="abiertos[i.id]" class="mt-2 text-xs text-muted">Cargando…</p>
           </li>
         </ul>
       </div>

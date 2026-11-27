@@ -56,7 +56,7 @@ const ir = (id) => router.push(`/transferencias/${id}`)
           </template>
         </FiltrosDrawer>
       </div>
-      <button v-if="puedeCrear" type="button" class="btn-primary" @click="router.push('/transferencias/nueva')"><Icon name="plus" :size="18" /> Nueva transferencia</button>
+      <button data-atajo="nuevo" v-if="puedeCrear" type="button" class="btn-primary" @click="router.push('/transferencias/nueva')"><Icon name="plus" :size="18" /> Nueva transferencia</button>
     </div>
 
     <p v-if="!items.length" class="card py-10 text-center text-sm text-muted">{{ cargando ? 'Cargando…' : 'No hay transferencias.' }}</p>

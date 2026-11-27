@@ -33,7 +33,7 @@ const ir = (id) => router.push(`/${tipo.value}/${encodeURIComponent(id)}`)
         <div class="w-64 max-w-full"><label for="gp-q" class="label">Buscar</label><input id="gp-q" v-model="q" type="search" class="input" :placeholder="`Código o nombre de la ${etiqueta.uno}`" /></div>
         <label class="flex h-11 items-center gap-2 text-sm"><input v-model="verInactivos" type="checkbox" class="size-[18px] accent-brand" /> Ver inactivas</label>
       </div>
-      <button type="button" class="btn-primary" @click="router.push(`/${tipo}/nuevo`)"><Icon name="plus" :size="18" /> {{ etiqueta.nueva }}</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary" @click="router.push(`/${tipo}/nuevo`)"><Icon name="plus" :size="18" /> {{ etiqueta.nueva }}</button>
     </div>
     <p class="text-sm text-muted">Se asignan a cada producto desde Productos. No se eliminan: al desactivar una {{ etiqueta.uno }} deja de ofrecerse, pero los productos que ya la tienen la conservan.</p>
 

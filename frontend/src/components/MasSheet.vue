@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { modulosVisibles, opcionPorRuta, opcionesRapidas } from '../lib/menu'
+import { filasDeModulo, modulosVisibles, opcionPorRuta, opcionesRapidas } from '../lib/menu'
 import { useAuth } from '../stores/auth'
 import { useMenu } from '../stores/menu'
 import { usePreferencias } from '../stores/preferencias'
@@ -89,10 +89,17 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', onKey); document
           <section v-for="m in modulos" :key="m.id" class="mb-2">
             <h2 class="flex items-center gap-2 px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted"><Icon :name="m.icon" :size="14" />{{ m.label }}</h2>
             <ul>
-              <li v-for="i in m.items" :key="i.to" class="flex items-center">
+              <template v-for="i in filasDeModulo(m, menu.gruposAbiertos)" :key="i.tipo === 'grupo' ? i.id : i.to">
+              <li v-if="i.tipo === 'grupo'">
+                <button type="button" class="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-lg px-3 text-left hover:bg-canvas" :aria-expanded="i.abierto" @click="menu.alternarGrupo(i.id, auth.user.id)">
+                  <Icon :name="i.icon" :size="20" class="text-brand" /><span class="flex-1 text-[15px] font-semibold">{{ i.label }}</span><span class="text-xs text-muted">{{ i.cantidad }}</span><Icon name="chevron" :size="16" class="text-muted transition-transform" :class="i.abierto ? 'rotate-180' : ''" />
+                </button>
+              </li>
+              <li v-else class="flex items-center" :class="i.hijo ? 'ml-5 border-l border-line pl-1' : ''">
                 <button type="button" class="flex min-h-12 flex-1 cursor-pointer items-center gap-3 rounded-lg px-3 text-left hover:bg-canvas" @click="ir(i.to)"><Icon :name="i.icon" :size="20" class="text-brand" /><span class="text-[15px]">{{ i.label }}</span></button>
                 <button type="button" class="grid size-12 shrink-0 cursor-pointer place-items-center" :aria-label="esFav(i.to) ? 'Quitar de favoritos' : 'Agregar a favoritos'" :aria-pressed="esFav(i.to)" @click="alternar(i.to)"><Icon name="star" :size="20" :class="esFav(i.to) ? 'fill-amber stroke-amber text-amber' : 'text-muted'" /></button>
               </li>
+              </template>
             </ul>
           </section>
 

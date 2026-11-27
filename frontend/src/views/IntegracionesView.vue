@@ -55,7 +55,7 @@ async function copiar() {
           <h2 class="text-lg font-bold">Aplicaciones externas</h2>
           <p class="text-sm text-muted">Cada aplicación que sincronice productos (crear, precios, costos, mínimos, stock) usa su propia llave. La llave se muestra una sola vez al crearla.</p>
         </div>
-        <button type="button" class="btn-primary" @click="nueva"><Icon name="plus" :size="18" /> Nueva integración</button>
+        <button data-atajo="nuevo" type="button" class="btn-primary" @click="nueva"><Icon name="plus" :size="18" /> Nueva integración</button>
       </div>
 
       <div class="overflow-x-auto">

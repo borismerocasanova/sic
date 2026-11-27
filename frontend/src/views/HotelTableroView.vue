@@ -58,7 +58,7 @@ const globalUser = computed(() => auth.can('admin', 'supervisor') && !auth.user.
         <div v-if="globalUser && establecimientos.length > 1"><label for="ht-e" class="label">Agencia</label><select id="ht-e" v-model="estab" class="input"><option value="">Todas</option><option v-for="e in establecimientos" :key="e.id" :value="e.id">{{ e.nombre }}</option></select></div>
         <div class="flex gap-1"><button type="button" class="btn-outline h-11 px-3" aria-label="Anterior" @click="desde = sumar(desde, -dias)">‹</button><button type="button" class="btn-outline h-11 px-3" @click="desde = hoy()">Hoy</button><button type="button" class="btn-outline h-11 px-3" aria-label="Siguiente" @click="desde = sumar(desde, dias)">›</button></div>
       </div>
-      <button type="button" class="btn-primary" @click="router.push('/hotel/reservas/nueva')"><Icon name="plus" :size="18" /> Nueva reserva</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary" @click="router.push('/hotel/reservas/nueva')"><Icon name="plus" :size="18" /> Nueva reserva</button>
     </div>
 
     <div v-if="t" class="grid grid-cols-2 gap-3 lg:grid-cols-4">

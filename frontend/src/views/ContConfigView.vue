@@ -10,7 +10,7 @@ const error = ref('')
 const guardando = ref(false)
 const etiquetas = [
   ['Dinero', [['caja', 'Caja (cobros en efectivo)'], ['bancos', 'Bancos (transferencias, depósitos, cheques)'], ['tarjetas', 'Tarjetas de crédito y débito por cobrar'], ['otras_cxc', 'Otras cuentas por cobrar (retiros de caja)']]],
-  ['Ventas y clientes', [['clientes', 'Clientes (cuentas por cobrar)'], ['anticipos_clientes', 'Anticipos de clientes (planes acumulativos)'], ['ventas', 'Ventas'], ['devoluciones_ventas', 'Descuentos y devoluciones en ventas'], ['iva_ventas', 'IVA en ventas por pagar'], ['otros_ingresos', 'Otros ingresos'], ['costo_ventas', 'Costo de ventas'], ['inventario', 'Inventario de mercaderías']]],
+  ['Ventas y clientes', [['clientes', 'Clientes (cuentas por cobrar)'], ['anticipos_clientes', 'Anticipos de clientes (planes acumulativos)'], ['ventas', 'Ventas (facturas)'], ['ventas_notas', 'Ventas por notas de venta (cuenta independiente de las facturas)'], ['devoluciones_ventas', 'Descuentos y devoluciones en ventas'], ['iva_ventas', 'IVA en ventas por pagar'], ['otros_ingresos', 'Otros ingresos'], ['costo_ventas', 'Costo de ventas'], ['inventario', 'Inventario de mercaderías']]],
   ['Compras y proveedores', [['proveedores', 'Proveedores (cuentas por pagar)'], ['iva_credito', 'Crédito tributario de IVA'], ['gastos_generales', 'Gastos (cuando la categoría no tiene cuenta)'], ['gastos_varios', 'Gastos varios de caja']]],
   ['Retenciones', [['ret_renta_cobrar', 'Retenciones de renta recibidas'], ['ret_iva_cobrar', 'Retenciones de IVA recibidas'], ['ret_renta_pagar', 'Retenciones en la fuente por pagar'], ['ret_iva_pagar', 'Retenciones de IVA por pagar']]],
   ['Patrimonio', [['resultado_ejercicio', 'Resultado del ejercicio (destino del cierre anual)']]],

@@ -70,7 +70,7 @@ const agrupaciones = { proveedor: 'Proveedor', categoria: 'Categoría', mes: 'Me
         <div><label for="ec-d" class="label">Desde</label><input id="ec-d" v-model="c.desde" type="date" class="input" /></div>
         <div><label for="ec-h" class="label">Hasta</label><input id="ec-h" v-model="c.hasta" type="date" class="input" /></div>
         <button type="button" class="btn-outline" :disabled="!cuenta" @click="descargarCsv(`/reportes/estado-cuenta/${c.proveedor}`, { desde: c.desde, hasta: c.hasta }, `estado-cuenta-${cuenta.proveedor.identificacion}`)"><Icon name="download" :size="16" /> CSV</button>
-        <button type="button" class="btn-outline" :disabled="!cuenta" @click="imprimir">Imprimir</button>
+        <button type="button" class="btn-outline" :disabled="!cuenta" data-atajo="imprimir" @click="imprimir">Imprimir</button>
       </div>
       <p v-if="!cuenta" class="py-8 text-center text-sm text-muted">Seleccione un proveedor.</p>
       <template v-else>

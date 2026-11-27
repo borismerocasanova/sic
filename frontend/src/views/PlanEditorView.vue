@@ -17,6 +17,11 @@ const cliente = ref(null)
 const modalCliente = ref(false)
 const items = ref([]) // { id, codigo, nombre, imagen_url, lista (PVP de lista con IVA), cantidad, pvp (con IVA, texto) }
 const observaciones = ref('')
+// Vendedor que concreta el plan: 'mi' = el usuario (o su empleado) | id del empleado vendedor
+const catalogo = ref({ vendedores: [] })
+const vendSel = ref('mi')
+const modoEmpleado = computed(() => catalogo.value.vendedor_modo === 'EMPLEADO')
+const vendedorPayload = computed(() => (vendSel.value === 'mi' ? {} : { vendedor_empleado_id: Number(vendSel.value) }))
 const precioCongelado = ref(true)
 const error = ref('')
 const guardando = ref(false)
@@ -37,7 +42,14 @@ watch(q, () => {
 const fuera = (e) => { if (raiz.value && !raiz.value.contains(e.target)) abierto.value = false }
 onMounted(async () => {
   document.addEventListener('mousedown', fuera)
-  try { controlaDescuento.value = !!(await api.get('/catalogos')).data.controlar_descuento_maximo } catch { /* sin catálogo */ }
+  try {
+    const cat = (await api.get('/catalogos')).data
+    controlaDescuento.value = !!cat.controlar_descuento_maximo
+    catalogo.value = cat
+    // modo empleado: se propone al empleado vinculado al usuario si es vendedor; el resto debe elegirlo
+    const mi = cat.mi_vendedor?.empleado_id
+    vendSel.value = cat.vendedor_modo === 'EMPLEADO' ? (mi && cat.vendedores?.some((v) => v.id === mi) ? String(mi) : '') : 'mi'
+  } catch { /* sin catálogo */ }
 })
 onBeforeUnmount(() => document.removeEventListener('mousedown', fuera))
 
@@ -69,14 +81,14 @@ const totalLinea = (i) => r2(pvp(i) * (Number(i.cantidad) || 0))
 const referencial = computed(() => r2(items.value.reduce((s, i) => s + totalLinea(i), 0)))
 const bajoMinimo = (i) => controlaDescuento.value && pct(i) > 0 && pvp(i) < i.minimo - 0.005
 const clienteValido = computed(() => !cliente.value || cliente.value.tipo_identificacion !== '07')
-const listo = computed(() => cliente.value && clienteValido.value && items.value.length > 0 && items.value.every((i) => Number(i.cantidad) > 0 && pvp(i) > 0 && !bajoMinimo(i)))
+const listo = computed(() => cliente.value && clienteValido.value && (!modoEmpleado.value || vendSel.value !== '') && items.value.length > 0 && items.value.every((i) => Number(i.cantidad) > 0 && pvp(i) > 0 && !bajoMinimo(i)))
 
 async function guardar() {
   error.value = ''
   guardando.value = true
   try {
     const { data } = await api.post('/planes', {
-      cliente_id: cliente.value.id, observaciones: observaciones.value.trim() || undefined, precio_congelado: precioCongelado.value,
+      cliente_id: cliente.value.id, observaciones: observaciones.value.trim() || undefined, precio_congelado: precioCongelado.value, ...vendedorPayload.value,
       items: items.value.map((i) => ({ producto_id: i.id, cantidad: Number(i.cantidad), descuento_pct: pct(i) })),
     })
     toast.ok('Plan acumulativo creado. Ya puede registrar abonos.')
@@ -143,6 +155,13 @@ async function guardar() {
     <section class="card p-4 sm:p-5">
       <h2 class="text-base font-bold">Condiciones</h2>
       <label class="mt-3 flex items-start gap-2 text-sm"><input v-model="precioCongelado" type="checkbox" class="mt-0.5 size-4" /><span>Respetar el precio acordado al facturar<span class="block text-xs text-muted">Si se desmarca, al facturar cada retiro se usa el precio vigente de ese momento.</span></span></label>
+      <div class="mt-3 sm:max-w-sm"><label for="pn-vend" class="label">Vendedor <span v-if="modoEmpleado" class="text-bad-ink" aria-hidden="true">*</span></label>
+        <select id="pn-vend" v-model="vendSel" class="input">
+          <option v-if="modoEmpleado" value="">Seleccione el vendedor…</option>
+          <option v-else value="mi">{{ catalogo.mi_vendedor?.nombre }} (yo)</option>
+          <option v-for="v in (catalogo.vendedores ?? [])" :key="v.id" :value="String(v.id)">{{ v.nombre }}</option>
+        </select>
+        <p class="mt-1 text-xs text-muted">Quien concretó el acuerdo con el cliente; se usa para sus comisiones.</p></div>
       <div class="mt-3"><label for="pn-ob" class="label">Observaciones <span class="font-normal text-muted">(opcional)</span></label><input id="pn-ob" v-model="observaciones" class="input" maxlength="300" autocomplete="off" /></div>
       <p v-if="error" class="mt-3 rounded-ctl bg-bad-tint px-3 py-2 text-sm font-medium text-bad-ink" role="alert">{{ error }}</p>
     </section>

@@ -31,7 +31,7 @@ const sum = (k) => a.value.lineas.reduce((s, l) => s + Number(l[k]), 0)
     <section class="card p-4 sm:p-5">
       <dl class="grid gap-3 text-sm sm:grid-cols-3">
         <div><dt class="text-muted">Fecha</dt><dd>{{ a.fecha }} · período {{ String(a.mes).padStart(2, '0') }}/{{ a.anio }}</dd></div>
-        <div><dt class="text-muted">Tipo</dt><dd class="capitalize">{{ a.tipo.toLowerCase() }}<template v-if="a.origen_tipo"> · {{ a.origen_tipo }} #{{ a.origen_id }}</template></dd></div>
+        <div><dt class="text-muted">Tipo</dt><dd class="capitalize">{{ a.tipo.toLowerCase() }}<template v-if="a.origen_tipo"> · {{ a.origen_tipo.startsWith('CAJA:') ? `ventas de la caja #${a.origen_id}` : `${a.origen_tipo} #${a.origen_id}` }}</template></dd></div>
         <div><dt class="text-muted">Registrado</dt><dd>{{ fmtDateTime(a.created_at) }}<template v-if="a.usuario"> · {{ a.usuario }}</template></dd></div>
         <div class="sm:col-span-3"><dt class="text-muted">Concepto</dt><dd class="break-words font-medium">{{ a.concepto }}</dd></div>
         <div v-if="a.reversa_de" class="sm:col-span-3"><dt class="text-muted">Reversa el asiento</dt><dd><button type="button" class="text-brand-deep underline" @click="router.push(`/contabilidad/asientos/${a.reversa_de}`)">#{{ a.reversa_de }}</button></dd></div>

@@ -27,7 +27,7 @@ const clase = { MANUAL: 'bg-brand-tint text-brand-deep', AUTOMATICO: 'bg-canvas 
         <div><label for="as-t" class="label">Tipo</label><select id="as-t" v-model="f.tipo" class="input"><option value="">Todos</option><option value="MANUAL">Manuales</option><option value="AUTOMATICO">Automáticos</option><option value="REVERSO">Reversos</option><option value="CIERRE">Cierres</option></select></div>
         <div><label for="as-q" class="label">Buscar</label><input id="as-q" v-model="f.q" class="input" placeholder="N° o concepto" autocomplete="off" /></div>
       </div>
-      <button type="button" class="btn-primary" @click="router.push('/contabilidad/asientos/nuevo')"><Icon name="plus" :size="18" /> Nuevo asiento</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary" @click="router.push('/contabilidad/asientos/nuevo')"><Icon name="plus" :size="18" /> Nuevo asiento</button>
     </div>
     <div class="card overflow-x-auto p-2 sm:p-4">
       <p v-if="data && !data.items.length" class="py-8 text-center text-sm text-muted">No hay asientos en ese rango.</p>

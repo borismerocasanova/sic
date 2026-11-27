@@ -18,7 +18,7 @@ async function contabilizar() {
   cargando.value = true
   try { const { data } = await api.post('/contabilidad/contabilizar'); toast.ok(`Contabilización lista: ${data.creados} asiento(s) nuevo(s), ${data.reversados} reverso(s).`); await cargar() } catch (e) { toast.error(errorMessage(e)) } finally { cargando.value = false }
 }
-const nombreOrigen = { VENTA: 'Factura de venta', NOTA_CRED: 'Nota de crédito', COBRO: 'Cobro de cliente', COMPRA: 'Compra o gasto', PAGO_PROV: 'Pago a proveedor', RETENCION: 'Retención emitida', PLAN: 'Abono de plan', VALE: 'Vale de caja' }
+const nombreOrigen = { BANCO: 'Comprobante bancario', CAJA: 'Ventas de la caja', VENTA: 'Factura de venta', NOTA_CRED: 'Nota de crédito', COBRO: 'Cobro de cliente', COMPRA: 'Compra o gasto', PAGO_PROV: 'Pago a proveedor', RETENCION: 'Retención emitida', PLAN: 'Abono de plan', VALE: 'Vale de caja' }
 const tipoClase = { MANUAL: 'bg-brand-tint text-brand-deep', AUTOMATICO: 'bg-canvas text-ink-2', REVERSO: 'bg-warn-tint text-warn-ink', CIERRE: 'bg-ok-tint text-ok-ink' }
 </script>
 
@@ -26,7 +26,7 @@ const tipoClase = { MANUAL: 'bg-brand-tint text-brand-deep', AUTOMATICO: 'bg-can
   <section v-if="p" class="flex flex-col gap-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <p class="text-sm text-muted">Año {{ new Date().getFullYear() }} · las ventas, compras, cobros y pagos se contabilizan solos al abrir esta pantalla y los reportes.</p>
-      <div class="flex gap-2"><button type="button" class="btn-outline" :disabled="cargando" @click="contabilizar">{{ cargando ? 'Contabilizando…' : 'Contabilizar ahora' }}</button><button type="button" class="btn-primary" @click="router.push('/contabilidad/asientos/nuevo')"><Icon name="plus" :size="18" /> Nuevo asiento</button></div>
+      <div class="flex gap-2"><button type="button" class="btn-outline" :disabled="cargando" @click="contabilizar">{{ cargando ? 'Contabilizando…' : 'Contabilizar ahora' }}</button><button data-atajo="nuevo" type="button" class="btn-primary" @click="router.push('/contabilidad/asientos/nuevo')"><Icon name="plus" :size="18" /> Nuevo asiento</button></div>
     </div>
 
     <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">

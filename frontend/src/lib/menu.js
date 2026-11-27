@@ -17,20 +17,27 @@ export const extras = [
 export const modulos = [
   {
     id: 'ventas', modulo: 'facturacion', label: 'Ventas', icon: 'factura',
+    // Opciones con `grupo` se muestran dentro de un desplegable (p. ej. «Reportes»); la lista `items` sigue siendo plana para permisos, búsqueda y rutas.
+    grupos: { entregas: { label: 'Entregas', icon: 'inventario' }, reportes: { label: 'Reportes', icon: 'reportes' } },
     items: [
       { to: '/proformas', label: 'Proformas', icon: 'factura', roles: ['admin', 'supervisor', 'vendedor'], keywords: 'cotizaciones presupuesto proforma cliente precios negociar' },
       { to: '/pos', label: 'Punto de venta', icon: 'pos', roles: ['admin', 'supervisor', 'cajero'], keywords: 'caja cobrar facturar vender escanear' },
-      { to: '/ventas', label: 'Ventas y facturación', icon: 'factura', roles: ['admin', 'supervisor', 'cajero', 'gerencia'], keywords: 'facturas comprobantes sri xml historial' },
+      { to: '/notas-venta', label: 'Notas de venta', icon: 'factura', roles: ['admin', 'supervisor', 'cajero', 'gerencia'], requiereModulo: 'notas_venta', keywords: 'nota de venta recibo vender cobrar sin factura documento interno historial anular reimprimir' },
+      { grupo: 'entregas', to: '/entregas', label: 'Control de entregas', icon: 'inventario', roles: ['admin', 'supervisor', 'cajero', 'gerencia'], requiereModulo: 'entregas', keywords: 'entrega despacho número de serie series garantía acta artículos vendidos' },
+      { grupo: 'entregas', to: '/instalaciones', label: 'Agenda de instalaciones', icon: 'clock', roles: ['admin', 'supervisor', 'cajero', 'gerencia'], requiereModulo: 'entregas', keywords: 'instalación instalador agenda disponibilidad horario calendario visita técnico' },
+      { grupo: 'entregas', to: '/instalaciones/instaladores', label: 'Instaladores', icon: 'clientes', roles: ['admin', 'supervisor'], requiereModulo: 'entregas', keywords: 'instalador externo técnico especializado contratista registro contrato certificación seguro documentos horario ausencias' },
       { to: '/planes', label: 'Planes acumulativos', icon: 'caja', roles: ['admin', 'supervisor', 'cajero'], keywords: 'abonos acumulativo apartado separar ahorro plan cuotas anticipos cliente retirar' },
       { to: '/notas-credito', label: 'Notas de crédito', icon: 'factura', roles: ['admin', 'supervisor'], keywords: 'devoluciones devolver nota de crédito descuento reverso anulación factura' },
-      { to: '/comprobantes', label: 'Comprobantes electrónicos', icon: 'factura', roles: ['admin', 'supervisor'], keywords: 'sri pendientes autorizar enviar firmar facturas autorización xml reenviar' },
-      { to: '/comprobantes-bancarios', label: 'Comprobantes bancarios', icon: 'caja', roles: ['admin', 'supervisor'], keywords: 'transferencias depósitos cheques vouchers tarjeta revisión conciliación bancaria comprobantes imagen pagos' },
-      { to: '/reporte-ingresos', label: 'Reporte de ingresos', icon: 'panel', roles: ['admin', 'supervisor', 'gerencia'], soloGlobal: true, keywords: 'pagos recibidos ingresos cobros recaudación efectivo transferencias punto de venta planes acumulativos cuentas por cobrar forma de pago' },
-      { to: '/revision-ventas', label: 'Revisión de ventas', icon: 'panel', roles: ['admin', 'supervisor', 'gerencia'], soloGlobal: true, keywords: 'descuentos descuento aplicado precio mínimo bajo costo anuladas anulaciones editadas facturas control auditoría gerencia cajero vendedor' },
-      { to: '/cuadres-caja', label: 'Cuadres de caja', icon: 'caja', roles: ['admin', 'supervisor', 'gerencia', 'cajero'], keywords: 'reporte cierre de caja arqueo diferencias sobrante faltante efectivo cajero turno' },
       { to: '/cuentas-por-cobrar', label: 'Cuentas por cobrar', icon: 'caja', roles: ['admin', 'supervisor', 'cajero'], keywords: 'crédito cartera cobros clientes deudas abonos retenciones recibidas vencidas' },
       { to: '/guias-remision', label: 'Guías de remisión', icon: 'inventario', roles: ['admin', 'supervisor', 'cajero'], keywords: 'transporte traslado despacho transportista remisión envío mercadería' },
       { to: '/clientes', label: 'Clientes', icon: 'clientes', roles: ['admin', 'supervisor', 'cajero', 'vendedor'], keywords: 'cédula ruc consumidor' },
+      { to: '/sobres', label: 'Imprimir sobres', icon: 'factura', roles: ['admin', 'supervisor', 'cajero', 'vendedor'], keywords: 'sobre envío correspondencia remitente destinatario cliente proveedor dirección courier etiqueta imprimir' },
+      { grupo: 'reportes', to: '/ventas', label: 'Ventas y facturación', icon: 'factura', roles: ['admin', 'supervisor', 'cajero', 'gerencia'], keywords: 'facturas comprobantes sri xml historial' },
+      { grupo: 'reportes', to: '/comprobantes', label: 'Comprobantes electrónicos', icon: 'factura', roles: ['admin', 'supervisor'], keywords: 'sri pendientes autorizar enviar firmar facturas autorización xml reenviar' },
+      { grupo: 'reportes', to: '/comprobantes-bancarios', label: 'Comprobantes bancarios', icon: 'caja', roles: ['admin', 'supervisor'], keywords: 'transferencias depósitos cheques vouchers tarjeta revisión conciliación bancaria comprobantes imagen pagos' },
+      { grupo: 'reportes', to: '/reporte-ingresos', label: 'Reporte de ingresos', icon: 'panel', roles: ['admin', 'supervisor', 'gerencia'], soloGlobal: true, keywords: 'pagos recibidos ingresos cobros recaudación efectivo transferencias punto de venta planes acumulativos cuentas por cobrar forma de pago' },
+      { grupo: 'reportes', to: '/revision-ventas', label: 'Revisión de ventas', icon: 'panel', roles: ['admin', 'supervisor', 'gerencia'], soloGlobal: true, keywords: 'descuentos descuento aplicado precio mínimo bajo costo anuladas anulaciones editadas facturas control auditoría gerencia cajero vendedor' },
+      { grupo: 'reportes', to: '/cuadres-caja', label: 'Cuadres de caja', icon: 'caja', roles: ['admin', 'supervisor', 'gerencia', 'cajero'], keywords: 'reporte cierre de caja arqueo diferencias sobrante faltante efectivo cajero turno' },
     ],
   },
   {
@@ -55,18 +62,29 @@ export const modulos = [
     ],
   },
   {
+    id: 'tesoreria', modulo: 'contabilidad', label: 'Tesorería', icon: 'caja',
+    items: [
+      { to: '/contabilidad/egresos', label: 'Comprobantes de egreso', icon: 'factura', roles: ['admin', 'supervisor'], soloGlobal: true, keywords: 'egreso pago proveedor cancelar cuenta por pagar cheque transferencia comprobante tesorería' },
+      { to: '/contabilidad/ingresos', label: 'Comprobantes de ingreso', icon: 'factura', roles: ['admin', 'supervisor'], soloGlobal: true, keywords: 'ingreso depósito cuenta bancaria papeleta efectivo caja comprobante tesorería' },
+      { to: '/contabilidad/notas-bancarias', label: 'Notas bancarias', icon: 'factura', roles: ['admin', 'supervisor'], soloGlobal: true, keywords: 'nota de crédito nota de débito banco comisión intereses cheque devuelto cargo abono' },
+      { to: '/contabilidad/pagos-grupales', label: 'Pagos grupales', icon: 'caja', roles: ['admin', 'supervisor'], soloGlobal: true, keywords: 'lote pago masivo transferencias archivo banco csv confirmar pagos proveedores tesorería' },
+    ],
+  },
+  {
     id: 'compras', modulo: 'compras', label: 'Compras y gastos', icon: 'inventario',
     items: [
       { to: '/compras', label: 'Facturas de proveedores', icon: 'factura', roles: ['admin', 'supervisor'], keywords: 'compras gastos ingreso mercadería inventario cuentas por pagar facturas proveedor pagos xml' },
       { to: '/cuentas-por-pagar', label: 'Cuentas por pagar', icon: 'caja', roles: ['admin', 'supervisor'], keywords: 'vencimientos antigüedad deudas pagar proveedores abonos saldos' },
+      { to: '/cheques', label: 'Cheques', icon: 'factura', roles: ['admin', 'supervisor'], keywords: 'cheque girar imprimir chequera formato banco pago proveedor beneficiario' },
       { to: '/reportes-compras', label: 'Reportes de compras', icon: 'panel', roles: ['admin', 'supervisor', 'gerencia'], keywords: 'estado de cuenta proveedor compras gastos resumen csv exportar' },
+      { to: '/ats', label: 'Anexo transaccional (ATS)', icon: 'reportes', roles: ['admin', 'supervisor', 'gerencia'], soloGlobal: true, keywords: 'ats sri anexo transaccional simplificado declaración mensual xml dimm retenciones compras ventas anulados' },
       { to: '/proveedores', label: 'Proveedores', icon: 'clientes', roles: ['admin', 'supervisor'], keywords: 'proveedor ruc acreedores' },
     ],
   },
   {
     id: 'inventario', modulo: 'inventario', label: 'Inventario', icon: 'inventario',
     items: [
-      { to: '/productos', label: 'Productos', icon: 'inventario', roles: ['admin', 'supervisor'], keywords: 'artículos precios stock categorías código de barras' },
+      { to: '/productos', label: 'Productos', icon: 'inventario', roles: ['admin', 'supervisor'], keywords: 'artículos precios stock categorías código de barras importar csv excel carga masiva plantilla' },
       { to: '/transferencias', label: 'Transferencias', icon: 'inventario', roles: ['admin', 'supervisor', 'cajero', 'gerencia'], keywords: 'traspaso mover productos entre bodegas establecimientos agencias tránsito recepción envío guía de remisión' },
       { to: '/categorias', label: 'Categorías', icon: 'inventario', roles: ['admin', 'supervisor'], keywords: 'grupos categorías de productos clasificar líneas' },
       { to: '/marcas', label: 'Marcas', icon: 'inventario', roles: ['admin', 'supervisor'], keywords: 'marcas de productos fabricante' },
@@ -88,6 +106,7 @@ export const modulos = [
 ]
 
 const permitido = (item, auth) => (!item.roles || auth.can(...item.roles)) && !(item.soloGlobal && auth.user?.alcance_establecimiento_id)
+  && (!item.requiereModulo || habilitado(item.requiereModulo, auth)) // opción de un módulo activable que vive dentro de otro grupo del menú
 
 /** Módulos habilitados de la empresa (los usuarios sin la lista —sesiones antiguas— ven todo). */
 const habilitado = (codigo, auth) => !codigo || !auth.user?.modulos || auth.user.modulos.includes(codigo)
@@ -95,9 +114,11 @@ const habilitado = (codigo, auth) => !codigo || !auth.user?.modulos || auth.user
 export const rutasModulo = {
   inventario: ['/productos', '/categorias', '/marcas', '/transferencias'],
   facturacion: ['/pos', '/ventas', '/proformas', '/planes', '/comprobantes-bancarios', '/reporte-ingresos', '/revision-ventas', '/cuadres-caja', '/notas-credito', '/comprobantes', '/cuentas-por-cobrar', '/guias-remision'],
-  compras: ['/compras', '/cuentas-por-pagar', '/reportes-compras', '/proveedores', '/conceptos-retencion'],
+  compras: ['/compras', '/cuentas-por-pagar', '/cheques', '/reportes-compras', '/ats', '/proveedores', '/conceptos-retencion'],
   hotel: ['/hotel'],
+  entregas: ['/entregas', '/instalaciones'],
   contabilidad: ['/contabilidad'],
+  notas_venta: ['/notas-venta'],
 }
 export function moduloDeRuta(path) {
   return Object.keys(rutasModulo).find((m) => rutasModulo[m].some((p) => path === p || path.startsWith(p + '/'))) ?? null
@@ -112,6 +133,39 @@ export function modulosVisibles(auth) {
     .filter((m) => m.items.length)
 }
 
+/**
+ * Entradas de un módulo tal como se dibujan: cada opción suelta, y las que comparten `grupo` reunidas en una sola entrada desplegable
+ * (en el lugar de la primera del grupo). Un grupo sin opciones visibles no aparece, y con una sola se muestra como opción suelta.
+ */
+export function entradasDeModulo(m) {
+  const out = []
+  const grupos = {}
+  for (const i of m.items) {
+    const g = i.grupo && m.grupos?.[i.grupo]
+    if (!g) { out.push({ ...i, tipo: 'opcion' }); continue }
+    if (!grupos[i.grupo]) { grupos[i.grupo] = { tipo: 'grupo', id: `${m.id}:${i.grupo}`, label: g.label, icon: g.icon, items: [] }; out.push(grupos[i.grupo]) }
+    grupos[i.grupo].items.push(i)
+  }
+  // un desplegable con una sola opción visible para este usuario no aporta: se muestra como opción suelta
+  return out.map((e) => (e.tipo === 'grupo' && e.items.length === 1 ? { ...e.items[0], tipo: 'opcion' } : e))
+}
+
+/** Las entradas en una lista plana de filas (para menús verticales): cabecera del grupo y, si está expandido, sus opciones sangradas. */
+export function filasDeModulo(m, abiertos = []) {
+  const filas = []
+  for (const e of entradasDeModulo(m)) {
+    if (e.tipo === 'opcion') { filas.push(e); continue }
+    const abierto = abiertos.includes(e.id)
+    filas.push({ tipo: 'grupo', id: e.id, label: e.label, icon: e.icon, abierto, cantidad: e.items.length })
+    if (abierto) filas.push(...e.items.map((i) => ({ ...i, tipo: 'opcion', hijo: true })))
+  }
+  return filas
+}
+
+const coincide = (path, to) => (to === '/' ? path === '/' : path === to || path.startsWith(to + '/'))
+/** ¿Se marca como activa la opción `to`? Si otra opción más específica también coincide (/instalaciones/instaladores frente a /instalaciones), gana esa. */
+export const rutaActiva = (path, to) => coincide(path, to) && !modulos.some((m) => m.items.some((i) => i.to.length > to.length && coincide(path, i.to)))
+
 /** Lista plana de todas las opciones con su módulo (para buscar y recientes). */
 export function opcionesPlanas(auth) {
   return [
@@ -121,8 +175,17 @@ export function opcionesPlanas(auth) {
   ]
 }
 
-export const moduloDe = (path, auth) =>
-  modulosVisibles(auth).find((m) => m.items.some((i) => path === i.to || path.startsWith(i.to + '/')))
+/** Grupo del menú al que pertenece una ruta: gana la opción que mejor la describe (la ruta más larga). */
+export const moduloDe = (path, auth) => {
+  let mejor = null
+  let largo = -1
+  for (const m of modulosVisibles(auth)) {
+    for (const i of m.items) {
+      if ((path === i.to || path.startsWith(i.to + '/')) && i.to.length > largo) { mejor = m; largo = i.to.length }
+    }
+  }
+  return mejor ?? undefined
+}
 
 /** Acciones que no son una pantalla del menú pero se ofrecen como acceso directo. */
 const rapidos = [
@@ -130,6 +193,7 @@ const rapidos = [
   { to: '/hotel/reservas/nueva', label: 'Nueva reserva de hotel', icon: 'plus', roles: ['admin', 'supervisor', 'cajero'], modulo: 'hotel', keywords: 'hotel habitación huésped' },
   { to: '/proformas/nueva', label: 'Nueva proforma', icon: 'plus', roles: ['admin', 'supervisor', 'vendedor'], modulo: 'ventas' },
   { to: '/compras/nueva', label: 'Registrar factura de proveedor', icon: 'plus', roles: ['admin', 'supervisor'], modulo: 'compras', keywords: 'compra gasto ingreso mercadería xml' },
+  { to: '/notas-venta/nueva', label: 'Nueva nota de venta', icon: 'plus', roles: ['admin', 'supervisor', 'cajero'], modulo: 'ventas', requiereModulo: 'notas_venta', keywords: 'nota de venta recibo sin factura documento interno' },
   { to: '/notas-credito', label: 'Nueva nota de crédito', icon: 'plus', roles: ['admin', 'supervisor'], modulo: 'ventas', keywords: 'devolución descuento' },
 ]
 
@@ -147,7 +211,7 @@ export function opcionPorRuta(to, auth) {
   return [lanzador, ...opcionesPlanas(auth), ...opcionesRapidas(auth)].find((o) => o.to === to) ?? null
 }
 const moduloMenu = (id) => modulos.find((m) => m.id === id)?.modulo
-const rapidoVisible = (r, auth) => auth.can(...r.roles) && habilitado(moduloMenu(r.modulo), auth)
+const rapidoVisible = (r, auth) => auth.can(...r.roles) && habilitado(moduloMenu(r.modulo), auth) && (!r.requiereModulo || habilitado(r.requiereModulo, auth))
 export const opcionesRapidas = (auth) => rapidos.filter((r) => rapidoVisible(r, auth))
 
 /** Acciones de creación que se ofrecen junto a las opciones del módulo abierto (cinta de opciones). */

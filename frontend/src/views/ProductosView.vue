@@ -156,7 +156,8 @@ async function desactivar(p) {
       <div class="w-44"><label for="pr-mar" class="label">Marca</label>
         <select id="pr-mar" v-model="marca" class="input"><option value="">Todas</option><option v-for="m in cat.marcas" :key="m.id" :value="m.id">{{ m.id }} · {{ m.nombre }}</option></select></div>
       <label class="flex h-11 items-center gap-2 text-sm"><input v-model="bajo" type="checkbox" class="size-[18px] accent-brand" /> Solo bajo mínimo</label>
-      <button type="button" class="btn-primary" @click="nuevo"><Icon name="plus" :size="18" /> Nuevo producto</button>
+      <RouterLink v-if="auth.can('admin', 'supervisor') && !auth.user?.alcance_establecimiento_id" to="/productos/importar" class="btn-outline"><Icon name="download" :size="16" /> Importar CSV</RouterLink>
+      <button data-atajo="nuevo" type="button" class="btn-primary" @click="nuevo"><Icon name="plus" :size="18" /> Nuevo producto</button>
     </div>
 
     <div class="overflow-x-auto">

@@ -64,7 +64,7 @@ async function descargarXml(n) {
   <section class="card flex flex-col gap-4 p-4 sm:p-5">
     <div class="flex flex-wrap items-end gap-3">
       <div class="w-full flex-1 sm:min-w-[240px]"><label for="nc-q" class="label">Buscar</label><input id="nc-q" v-model="q" class="input" placeholder="N° de nota, factura, cliente o cédula/RUC" /></div>
-      <button type="button" class="btn-primary h-11 w-full sm:w-auto" @click="nueva"><Icon name="plus" :size="18" /> Nueva nota de crédito</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary h-11 w-full sm:w-auto" @click="nueva"><Icon name="plus" :size="18" /> Nueva nota de crédito</button>
     </div>
     <p class="text-sm text-muted">También puede emitirla desde el detalle de una factura en Ventas y facturación. Se envían al SRI desde Comprobantes electrónicos.</p>
 

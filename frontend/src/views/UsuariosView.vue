@@ -80,7 +80,7 @@ async function guardarClave() {
     <div class="flex flex-wrap items-end gap-3">
       <div class="min-w-[240px] flex-1"><label for="u-q" class="label">Buscar</label><input id="u-q" v-model="q" class="input" placeholder="Nombre, usuario o correo" /></div>
       <label class="flex h-11 items-center gap-2 text-sm"><input v-model="sinPunto" type="checkbox" class="size-[18px] accent-brand" /> Solo sin punto de emisión</label>
-      <button type="button" class="btn-primary" @click="nuevo"><Icon name="plus" :size="18" /> Nuevo usuario</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary" @click="nuevo"><Icon name="plus" :size="18" /> Nuevo usuario</button>
     </div>
 
     <p v-if="pendientes" class="rounded-ctl bg-warn-tint px-4 py-3 text-sm font-medium text-warn-ink" role="status">

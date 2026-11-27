@@ -31,7 +31,7 @@ async function guardar() {
   <section class="card flex flex-col gap-4 p-4 sm:p-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <p class="max-w-2xl text-sm text-muted">Catálogo de retenciones usado al emitir comprobantes de retención. Los porcentajes son un punto de partida: contrástelos con la tabla vigente del SRI y ajústelos aquí.</p>
-      <button type="button" class="btn-primary" @click="nuevo"><Icon name="plus" :size="18" /> Nuevo concepto</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary" @click="nuevo"><Icon name="plus" :size="18" /> Nuevo concepto</button>
     </div>
     <div class="overflow-x-auto">
       <table class="w-full min-w-[640px] border-collapse text-sm">

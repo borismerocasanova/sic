@@ -1,11 +1,13 @@
 <script setup>
 import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import ChequeCampos from '../components/ChequeCampos.vue'
 import Icon from '../components/Icon.vue'
 import ModalDialog from '../components/ModalDialog.vue'
 import RetencionModal from '../components/RetencionModal.vue'
 import { abrirPdf } from '../lib/documentos'
 import { api, errorMessage } from '../lib/api'
+import { imprimirCheques } from '../lib/cheques'
 import { fmtDateTime, fmtMoney } from '../lib/format'
 import { useToast } from '../stores/toast'
 import { useDialogo } from '../stores/dialogo'
@@ -70,17 +72,21 @@ async function ver(id) {
 async function refrescar(id) { detalle.value = (await api.get(`/compras/${id}`)).data; cargar(); cargarSugerencia() }
 
 function abrirPago() { error.value = ''; pago.value = { monto: detalle.value.saldo.toFixed(2), forma_pago_codigo: formasPago.value[0]?.codigo ?? '01', fecha: new Date().toISOString().slice(0, 10), referencia: '' } }
+async function ofrecerImpresion(chequeId) {
+  if (chequeId && (await dialogo.confirmar('El pago quedó registrado con cheque. ¿Desea imprimirlo ahora? También puede hacerlo después desde Cheques.', { titulo: 'Imprimir cheque', aceptar: 'Imprimir cheque' }))) await imprimirCheques([chequeId], toast)
+}
 async function guardarPago() {
   error.value = ''
   try {
-    await api.post(`/compras/${detalle.value.id}/pagos`, pago.value)
+    const { data: r } = await api.post(`/compras/${detalle.value.id}/pagos`, pago.value)
     pago.value = null
     toast.ok('Pago registrado.')
     refrescar(detalle.value.id)
+    await ofrecerImpresion(r.cheque_id)
   } catch (e) { error.value = errorMessage(e) }
 }
 async function anularPago(p) {
-  if (!(await dialogo.confirmar(`¿Anular el pago de ${fmtMoney(p.monto)}?`))) return
+  if (!(await dialogo.confirmar(`¿Anular el pago de ${fmtMoney(p.monto)}?${p.cheque_id ? ' Se anulará el cheque completo, con todos los pagos que cubre.' : ''}`))) return
   try { await api.post(`/compras/pagos/${p.id}/anular`); toast.ok('Pago anulado.'); refrescar(detalle.value.id) } catch (e) { toast.error(errorMessage(e)) }
 }
 function abrirAccion(tipoAccion) { error.value = ''; accion.value = { tipo: tipoAccion, motivo: '' } }
@@ -108,7 +114,7 @@ const vencida = (c) => c.estado === 'REGISTRADA' && Number(c.saldo) > 0.004 && c
       <div class="w-full sm:w-44"><label for="cg-t" class="label">Tipo</label><select id="cg-t" v-model="tipo" class="input"><option value="">Todos</option><option value="COMPRA">Ingreso de mercadería</option><option value="GASTO">Gastos</option></select></div>
       <div class="w-full sm:w-40"><label for="cg-e" class="label">Estado</label><select id="cg-e" v-model="estado" class="input"><option value="REGISTRADA">Vigentes</option><option value="ANULADA">Anuladas</option><option value="">Todas</option></select></div>
       <label class="flex h-11 items-center gap-2 text-sm"><input v-model="conSaldo" type="checkbox" class="size-[18px] accent-brand" /> Solo con saldo por pagar</label>
-      <button type="button" class="btn-primary h-11 w-full sm:w-auto" @click="router.push('/compras/nueva')"><Icon name="plus" :size="18" /> Registrar factura</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary h-11 w-full sm:w-auto" @click="router.push('/compras/nueva')"><Icon name="plus" :size="18" /> Registrar factura</button>
     </div>
 
     <div v-if="liberadas.length" class="rounded-ctl bg-accent-tint px-4 py-3 text-sm">
@@ -188,7 +194,7 @@ const vencida = (c) => c.estado === 'REGISTRADA' && Number(c.saldo) > 0.004 && c
       <li v-if="!detalle.pagos.length" class="px-4 py-3 text-muted">Sin pagos registrados.</li>
       <li v-for="p in detalle.pagos" :key="p.id" class="flex flex-wrap items-center justify-between gap-2 px-4 py-2" :class="p.estado === 'ANULADO' ? 'text-muted line-through' : ''">
         <span>{{ p.fecha }} · {{ p.forma_pago }}<span v-if="p.referencia"> · {{ p.referencia }}</span></span>
-        <span class="flex items-center gap-2"><span class="num font-medium">{{ fmtMoney(p.monto) }}</span><button v-if="p.estado === 'REGISTRADO' && detalle.estado === 'REGISTRADA'" type="button" class="btn-ghost h-8 px-2 text-bad-ink no-underline" @click="anularPago(p)">Anular</button></span>
+        <span class="flex items-center gap-2"><span class="num font-medium">{{ fmtMoney(p.monto) }}</span><button v-if="p.cheque_id && p.estado === 'REGISTRADO'" type="button" class="btn-ghost h-8 px-2" @click="imprimirCheques([p.cheque_id], toast)">Imprimir cheque</button><RouterLink v-if="p.comprobante_id" :to="`/contabilidad/comprobantes/${p.comprobante_id}`" class="text-xs text-brand underline">Ver egreso</RouterLink><button v-else-if="p.estado === 'REGISTRADO' && detalle.estado === 'REGISTRADA'" type="button" class="btn-ghost h-8 px-2 text-bad-ink no-underline" @click="anularPago(p)">Anular</button></span>
       </li>
     </ul>
 
@@ -243,8 +249,9 @@ const vencida = (c) => c.estado === 'REGISTRADA' && Number(c.saldo) > 0.004 && c
       <div><label for="pg-f" class="label">Forma de pago</label><select id="pg-f" v-model="pago.forma_pago_codigo" class="input"><option v-for="f in formasPago" :key="f.codigo" :value="f.codigo">{{ f.nombre }}</option></select></div>
       <div class="grid gap-3 sm:grid-cols-2">
         <div><label for="pg-d" class="label">Fecha</label><input id="pg-d" v-model="pago.fecha" type="date" class="input" required /></div>
-        <div><label for="pg-r" class="label">Referencia</label><input id="pg-r" v-model="pago.referencia" class="input" placeholder="N° de transferencia, cheque…" maxlength="100" /></div>
+        <div v-if="pago.forma_pago_codigo !== 'CH'"><label for="pg-r" class="label">Referencia</label><input id="pg-r" v-model="pago.referencia" class="input" placeholder="N° de transferencia, cheque…" maxlength="100" /></div>
       </div>
+      <ChequeCampos v-if="pago.forma_pago_codigo === 'CH'" :datos="pago" prefijo="pg-chq" />
     </form>
     <template #footer><button type="button" class="btn-ghost" @click="pago = null">Cancelar</button><button type="submit" form="form-pago" class="btn-primary">Registrar pago</button></template>
   </ModalDialog>

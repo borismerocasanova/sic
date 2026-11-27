@@ -1,14 +1,18 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import ChequeCampos from '../components/ChequeCampos.vue'
 import Icon from '../components/Icon.vue'
 import ModalDialog from '../components/ModalDialog.vue'
 import { api, errorMessage } from '../lib/api'
+import { imprimirCheques } from '../lib/cheques'
 import { descargarCsv } from '../lib/documentos'
 import { fmtMoney } from '../lib/format'
+import { useDialogo } from '../stores/dialogo'
 import { useToast } from '../stores/toast'
 
 const toast = useToast()
+const dialogo = useDialogo()
 const router = useRouter()
 const data = ref(null)
 const al = ref(new Date().toISOString().slice(0, 10))
@@ -29,13 +33,17 @@ function abrirPago(p) {
   error.value = ''
   pago.value = { proveedor: p, monto: p.saldo.toFixed(2), forma_pago_codigo: formasPago.value[0]?.codigo ?? '01', fecha: new Date().toISOString().slice(0, 10), referencia: '' }
 }
+async function ofrecerImpresion(chequeId) {
+  if (chequeId && (await dialogo.confirmar('El pago quedó registrado con cheque. ¿Desea imprimirlo ahora? También puede hacerlo después desde Cheques.', { titulo: 'Imprimir cheque', aceptar: 'Imprimir cheque' }))) await imprimirCheques([chequeId], toast)
+}
 async function guardarPago() {
   error.value = ''
   try {
-    const { data: r } = await api.post(`/proveedores/${pago.value.proveedor.proveedor_id}/pagos`, { monto: pago.value.monto, forma_pago_codigo: pago.value.forma_pago_codigo, fecha: pago.value.fecha, referencia: pago.value.referencia })
+    const { data: r } = await api.post(`/proveedores/${pago.value.proveedor.proveedor_id}/pagos`, { monto: pago.value.monto, forma_pago_codigo: pago.value.forma_pago_codigo, fecha: pago.value.fecha, referencia: pago.value.referencia, cuenta_bancaria_id: pago.value.cuenta_bancaria_id, cheque_numero: pago.value.cheque_numero, cheque_fecha: pago.value.cheque_fecha })
     toast.ok(`Pago de ${fmtMoney(r.monto)} aplicado a ${r.aplicados.length} cuenta(s).`)
     pago.value = null
     cargar()
+    await ofrecerImpresion(r.cheque_id)
   } catch (e) { error.value = errorMessage(e) }
 }
 const estadoCuenta = (p) => router.push({ path: '/reportes-compras', query: { proveedor: p.proveedor_id } })
@@ -94,8 +102,9 @@ const hayDatos = computed(() => (data.value?.proveedores?.length ?? 0) > 0)
       <div><label for="pp-f" class="label">Forma de pago</label><select id="pp-f" v-model="pago.forma_pago_codigo" class="input"><option v-for="f in formasPago" :key="f.codigo" :value="f.codigo">{{ f.nombre }}</option></select></div>
       <div class="grid gap-3 sm:grid-cols-2">
         <div><label for="pp-d" class="label">Fecha</label><input id="pp-d" v-model="pago.fecha" type="date" class="input" required /></div>
-        <div><label for="pp-r" class="label">Referencia</label><input id="pp-r" v-model="pago.referencia" class="input" maxlength="100" placeholder="N° de transferencia, cheque…" /></div>
+        <div v-if="pago.forma_pago_codigo !== 'CH'"><label for="pp-r" class="label">Referencia</label><input id="pp-r" v-model="pago.referencia" class="input" maxlength="100" placeholder="N° de transferencia, cheque…" /></div>
       </div>
+      <ChequeCampos v-if="pago.forma_pago_codigo === 'CH'" :datos="pago" prefijo="pp-chq" />
     </form>
     <template #footer><button type="button" class="btn-ghost" @click="pago = null">Cancelar</button><button type="submit" form="form-pp" class="btn-primary">Registrar pago</button></template>
   </ModalDialog>

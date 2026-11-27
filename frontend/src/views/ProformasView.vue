@@ -62,7 +62,7 @@ async function anular(p) {
       <div class="w-full flex-1 sm:min-w-[240px]"><label for="pf-q" class="label">Buscar</label><input id="pf-q" v-model="q" class="input" placeholder="N° de proforma, cliente o cédula/RUC" /></div>
       <div class="w-full sm:w-48"><label for="pf-est" class="label">Estado</label>
         <select id="pf-est" v-model="estado" class="input"><option value="">Todas</option><option value="ABIERTA">Abiertas</option><option value="VENCIDA">Vencidas</option><option value="CON_ORDEN">Con orden (por facturar)</option><option value="CONVERTIDA">Facturadas</option><option value="ANULADA">Anuladas</option></select></div>
-      <button type="button" class="btn-primary h-11 w-full sm:w-auto" @click="router.push('/proformas/nueva')"><Icon name="plus" :size="18" /> Nueva proforma</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary h-11 w-full sm:w-auto" @click="router.push('/proformas/nueva')"><Icon name="plus" :size="18" /> Nueva proforma</button>
     </div>
 
     <div class="hidden overflow-x-auto md:block">

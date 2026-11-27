@@ -30,7 +30,9 @@ const limit = 20
 const q = ref('')
 const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 // Filtros del panel: el reporte abre con las ventas del día; se puede ampliar el rango. «por_confirmar»: anuladas que estaban autorizadas y falta confirmar su anulación en el SRI
-const f = ref({ desde: hoy(), hasta: hoy(), establecimiento_id: '', estado: '', por_confirmar: false })
+const props = defineProps({ tipoFijo: { type: String, default: '' } }) // «Notas de venta» abre este listado ya filtrado a ese documento
+const f = ref({ desde: hoy(), hasta: hoy(), establecimiento_id: '', estado: '', tipo: props.tipoFijo, por_confirmar: false })
+const esNotas = props.tipoFijo === 'NOTA_VENTA'
 const vacio = { ...f.value }
 const desde = computed(() => (f.value.por_confirmar ? '' : f.value.desde)) // las anuladas por confirmar suelen ser de días anteriores
 const hasta = computed(() => (f.value.por_confirmar ? '' : f.value.hasta))
@@ -39,7 +41,7 @@ const soloLectura = computed(() => !auth.can('admin', 'supervisor', 'cajero')) /
 const verAgencias = computed(() => auth.can('admin', 'supervisor', 'gerencia') && !auth.user?.alcance_establecimiento_id && agencias.value.length > 1)
 const describir = (k, v) => ({
   desde: f.value.por_confirmar ? 'Todas las fechas' : fmtPeriodo(f.value.desde, f.value.hasta), hasta: null,
-  establecimiento_id: agencias.value.find((a) => a.id == v)?.nombre, estado: { EMITIDA: 'Solo emitidas', ANULADA: 'Solo anuladas' }[v], por_confirmar: v ? 'Anuladas por confirmar en el SRI' : null,
+  establecimiento_id: agencias.value.find((a) => a.id == v)?.nombre, estado: { EMITIDA: 'Solo emitidas', ANULADA: 'Solo anuladas' }[v], tipo: { FACTURA: 'Solo facturas', NOTA_VENTA: 'Solo notas de venta' }[v], por_confirmar: v ? 'Anuladas por confirmar en el SRI' : null,
 }[k] ?? null)
 const detalle = ref(null)
 const resumen = ref(null) // conteos de todo lo filtrado (no solo de la página)
@@ -48,7 +50,7 @@ const firma = ref(true) // firma electrónica registrada y vigente: habilita el 
 const sinFirma = 'Registre una firma electrónica vigente en Empresa y SRI para enviar comprobantes.'
 
 async function cargar() {
-  const { data } = await api.get('/ventas', { params: { page: page.value, limit, q: q.value || undefined, desde: desde.value || undefined, hasta: hasta.value || undefined, establecimiento_id: f.value.establecimiento_id || undefined, estado: f.value.estado || undefined, anulacion_sri_pendiente: f.value.por_confirmar ? 1 : undefined } })
+  const { data } = await api.get('/ventas', { params: { page: page.value, limit, q: q.value || undefined, desde: desde.value || undefined, hasta: hasta.value || undefined, tipo: f.value.tipo || undefined, establecimiento_id: f.value.establecimiento_id || undefined, estado: f.value.estado || undefined, anulacion_sri_pendiente: f.value.por_confirmar ? 1 : undefined } })
   items.value = data.items
   total.value = data.total
   firma.value = data.firma !== false
@@ -111,11 +113,14 @@ async function facturaEditada() {
   await recargarDetalle()
 }
 async function anularFactura(v) {
+  const nota = v.tipo_comprobante === 'NV'
   const autorizada = v.estado_sri === 'AUTORIZADO'
-  const aviso = autorizada
+  const aviso = nota
+    ? `Se anulará la nota de venta ${v.numero} y se devolverá el stock.`
+    : autorizada
     ? `La factura ${v.numero} ya está AUTORIZADA por el SRI. Al anularla en el sistema se devuelve el stock, pero deberá anularla también en el portal del SRI y confirmarlo aquí.`
     : `Se anulará la factura ${v.numero} y se devolverá el stock. No se enviará al SRI.`
-  const motivo = await dialogo.pedirTexto(`${aviso}\n\nMotivo de la anulación:`, { titulo: 'Anular factura', etiqueta: 'Motivo', aceptar: 'Anular factura', peligro: true })
+  const motivo = await dialogo.pedirTexto(`${aviso}\n\nMotivo de la anulación:`, { titulo: nota ? 'Anular nota de venta' : 'Anular factura', etiqueta: 'Motivo', aceptar: nota ? 'Anular nota de venta' : 'Anular factura', peligro: true })
   if (!motivo) return
   try {
     const { data } = await api.post(`/ventas/${v.id}/anular`, { motivo })
@@ -169,22 +174,24 @@ async function descargarXml(v) {
 <template>
   <section class="card flex min-w-0 flex-col gap-4 p-4 sm:p-5">
     <div class="flex flex-col gap-3">
+      <div v-if="esNotas && auth.can('admin', 'supervisor', 'cajero')" class="flex justify-end"><button data-atajo="nuevo" type="button" class="btn-primary" @click="router.push('/notas-venta/nueva')"><Icon name="plus" :size="18" /> Nueva nota de venta</button></div>
       <div><label for="v-q" class="label">Buscar</label><input id="v-q" v-model="q" class="input" placeholder="Número, cliente o identificación" /></div>
       <FiltrosDrawer v-model="f" :defaults="vacio" :describir="describir" :fijos="['desde']" sin-tarjeta>
         <template #default="{ f: x }">
           <div class="grid grid-cols-2 gap-3"><div><label for="v-d" class="label">Desde</label><input id="v-d" v-model="x.desde" type="date" class="input" :disabled="x.por_confirmar" /></div><div><label for="v-h" class="label">Hasta</label><input id="v-h" v-model="x.hasta" type="date" class="input" :disabled="x.por_confirmar" /></div></div>
           <button type="button" class="btn-outline h-11 self-start px-3" :disabled="x.desde === hoy() && x.hasta === hoy() && !x.por_confirmar" @click="x.desde = hoy(); x.hasta = hoy(); x.por_confirmar = false">Solo hoy</button>
           <div v-if="verAgencias"><label for="v-a" class="label">Agencia</label><select id="v-a" v-model="x.establecimiento_id" class="input"><option value="">Todas</option><option v-for="a in agencias" :key="a.id" :value="a.id">{{ a.codigo }} · {{ a.nombre }}</option></select></div>
+          <div v-if="!tipoFijo"><label for="v-t" class="label">Documento</label><select id="v-t" v-model="x.tipo" class="input"><option value="">Facturas y notas de venta</option><option value="FACTURA">Solo facturas</option><option value="NOTA_VENTA">Solo notas de venta</option></select></div>
           <div><label for="v-e" class="label">Estado</label><select id="v-e" v-model="x.estado" class="input"><option value="">Todas</option><option value="EMITIDA">Solo emitidas</option><option value="ANULADA">Solo anuladas</option></select></div>
-          <label v-if="esAdmin()" class="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><input v-model="x.por_confirmar" type="checkbox" class="size-4" /> Anuladas por confirmar en el SRI</label>
+          <label v-if="esAdmin() && !tipoFijo" class="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><input v-model="x.por_confirmar" type="checkbox" class="size-4" /> Anuladas por confirmar en el SRI</label>
         </template>
       </FiltrosDrawer>
     </div>
 
     <p v-if="resumen" class="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-ctl bg-canvas px-3 py-2 text-[13px]" aria-live="polite">
       <span><b class="num">{{ resumen.ventas }}</b> ventas{{ unDia ? ' del día' : '' }}</span>
-      <span class="text-ok-ink"><b class="num">{{ resumen.autorizadas }}</b> autorizadas</span>
-      <span :class="resumen.por_autorizar ? 'text-warn-ink' : 'text-muted'"><b class="num">{{ resumen.por_autorizar }}</b> por autorizar</span>
+      <span v-if="!esNotas" class="text-ok-ink"><b class="num">{{ resumen.autorizadas }}</b> autorizadas</span>
+      <span v-if="!esNotas" :class="resumen.por_autorizar ? 'text-warn-ink' : 'text-muted'"><b class="num">{{ resumen.por_autorizar }}</b> por autorizar</span>
       <span :class="resumen.anuladas ? 'text-bad-ink' : 'text-muted'"><b class="num">{{ resumen.anuladas }}</b> anuladas</span>
       <span class="sm:ml-auto">Vendido (sin anuladas): <b class="num">{{ fmtMoney(resumen.vendido) }}</b></span>
     </p>
@@ -193,7 +200,7 @@ async function descargarXml(v) {
     <ul class="divide-y divide-line md:hidden">
       <li v-for="v in items" :key="v.id">
         <button type="button" class="flex w-full cursor-pointer flex-col gap-1 py-3 text-left" @click="ver(v)">
-          <span class="flex items-center justify-between gap-2"><span class="num font-medium">{{ v.numero }}</span><span class="num font-semibold" :class="v.estado === 'ANULADA' ? 'text-muted line-through' : ''">{{ fmtMoney(v.importe_total) }}</span></span>
+          <span class="flex items-center justify-between gap-2"><span class="num font-medium">{{ v.numero }}<span v-if="v.tipo_comprobante === 'NV'" class="badge ml-1.5 bg-brand-tint font-sans text-brand-deep">Nota de venta</span></span><span class="num font-semibold" :class="v.estado === 'ANULADA' ? 'text-muted line-through' : ''">{{ fmtMoney(v.importe_total) }}</span></span>
           <span class="min-w-0 truncate text-sm">{{ v.cliente }}</span>
           <span class="flex flex-wrap items-center gap-1.5 text-xs text-muted">{{ fmtDateTime(v.fecha_emision) }}<template v-if="verAgencias"> · {{ v.agencia }}</template> · {{ v.vendedor }}
             <span v-if="v.estado === 'ANULADA'" class="badge bg-bad-tint text-bad-ink">Anulada</span><span v-if="v.anular_en_sri" class="badge bg-warn-tint text-warn-ink">Anular en SRI</span><span v-else-if="v.estado !== 'ANULADA' && v.estado_sri" class="badge" :class="estadoSri[v.estado_sri][1]">{{ estadoSri[v.estado_sri][0] }}</span></span>
@@ -206,7 +213,7 @@ async function descargarXml(v) {
         <tbody>
           <tr v-if="!items.length"><td colspan="8" class="td py-10 text-center text-muted">Sin ventas para mostrar.</td></tr>
           <tr v-for="v in items" :key="v.id">
-            <td class="td num">{{ v.numero }}</td>
+            <td class="td num">{{ v.numero }}<span v-if="v.tipo_comprobante === 'NV'" class="badge ml-1.5 bg-brand-tint font-sans text-brand-deep">Nota de venta</span></td>
             <td class="td">{{ fmtDateTime(v.fecha_emision) }}</td>
             <td class="td"><div>{{ v.agencia || '—' }}</div><div class="num text-xs text-muted">{{ v.establecimiento }}-{{ v.punto_emision }}</div></td>
             <td class="td"><div class="font-medium">{{ v.cliente }}</div><div class="num text-xs text-muted">{{ v.identificacion }}</div></td>
@@ -230,7 +237,7 @@ async function descargarXml(v) {
     </div>
   </section>
 
-  <ModalDialog v-if="detalle" :title="`Factura ${detalle.numero}`" width="720px" @close="detalle = null">
+  <ModalDialog v-if="detalle" :title="`${detalle.tipo_comprobante === 'NV' ? 'Nota de venta' : 'Factura'} ${detalle.numero}`" width="720px" @close="detalle = null">
     <div v-if="indice >= 0" class="mb-3 flex items-center justify-between gap-2 rounded-ctl bg-canvas px-2 py-1.5">
       <button type="button" class="btn-outline h-9 px-3" :disabled="!hayAnterior" @click="irA(-1)">← Anterior</button>
       <span class="text-center text-[13px] text-ink-2" aria-live="polite">Venta <b class="num">{{ posicion }}</b> de <b class="num">{{ total }}</b><template v-if="unDia"> del día</template><template v-else> de la lista</template></span>
@@ -249,7 +256,8 @@ async function descargarXml(v) {
           <label v-if="!soloLectura" class="btn-ghost h-8 cursor-pointer px-2 text-xs">{{ detalle.tiene_orden_compra_archivo ? 'Reemplazar' : 'Adjuntar' }}<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="sr-only" @change="adjuntarOrden" /></label>
         </dd></div>
       <div v-if="detalle.observaciones" class="sm:col-span-2"><dt class="text-muted">Observación</dt><dd class="break-words">{{ detalle.observaciones }}</dd></div>
-      <div class="sm:col-span-2"><dt class="text-muted">Estado en el SRI</dt>
+      <div v-if="detalle.tipo_comprobante === 'NV'" class="sm:col-span-2"><dt class="text-muted">Tipo de documento</dt><dd class="flex flex-wrap items-center gap-2"><span class="badge bg-brand-tint text-brand-deep">Nota de venta</span><span v-if="detalle.estado === 'ANULADA'" class="badge bg-bad-tint text-bad-ink">Anulada</span><span class="text-[13px] text-ink-2">Documento interno sin valor tributario: no se envía al SRI.</span></dd></div>
+      <div v-else class="sm:col-span-2"><dt class="text-muted">Estado en el SRI</dt>
         <dd class="flex flex-wrap items-center gap-2">
           <span v-if="detalle.estado === 'ANULADA'" class="badge bg-bad-tint text-bad-ink">Anulada</span>
           <span v-if="detalle.estado === 'ANULADA' && detalle.estado_sri === 'AUTORIZADO'" class="badge" :class="detalle.anular_en_sri ? 'bg-warn-tint text-warn-ink' : 'bg-ok-tint text-ok-ink'">{{ detalle.anular_en_sri ? 'Pendiente de anular en el SRI' : 'Anulada en el SRI' }}</span>
@@ -265,7 +273,7 @@ async function descargarXml(v) {
         <dd v-if="detalle.ediciones > 0" class="mt-1 text-xs text-muted">Editada {{ detalle.ediciones }} {{ detalle.ediciones === 1 ? 'vez' : 'veces' }}; última edición {{ fmtDateTime(detalle.editada_at) }}.</dd>
         <dd v-if="puedeEnviar(detalle) && !firma" class="mt-1 text-xs font-medium text-warn-ink">{{ sinFirma }}</dd>
         <dd v-if="mensajesSri(detalle.mensajes) && detalle.estado_sri !== 'AUTORIZADO'" class="mt-1 break-words text-xs font-medium text-bad-ink">{{ mensajesSri(detalle.mensajes) }}</dd></div>
-      <div class="sm:col-span-2"><dt class="text-muted">Clave de acceso</dt><dd class="num break-all text-[13px]">{{ detalle.clave_acceso }}</dd></div>
+      <div v-if="detalle.tipo_comprobante !== 'NV'" class="sm:col-span-2"><dt class="text-muted">Clave de acceso</dt><dd class="num break-all text-[13px]">{{ detalle.clave_acceso }}</dd></div>
     </dl>
     <ul class="mt-4 divide-y divide-line rounded-ctl border border-line sm:hidden">
       <li v-for="d in detalle.detalles" :key="d.id" class="flex items-start justify-between gap-3 px-3 py-2.5 text-sm">
@@ -308,13 +316,13 @@ async function descargarXml(v) {
       </li>
     </ul>
     <template #footer>
-      <button v-if="!soloLectura" type="button" class="btn-outline" @click="imprimirRecibo(detalle.id)"><Icon name="factura" :size="16" /> Recibo</button>
-      <button type="button" class="btn-outline" @click="abrirRide(detalle.id)"><Icon name="download" :size="16" /> RIDE (PDF)</button>
-      <button v-if="!soloLectura" type="button" class="btn-outline" @click="descargarXml(detalle)"><Icon name="download" :size="16" /> XML</button>
-      <button v-if="!soloLectura && detalle.estado === 'EMITIDA'" type="button" class="btn-outline" @click="router.push({ path: '/guias-remision', query: { factura: detalle.id } })">Guía de remisión…</button>
+      <button v-if="!soloLectura" type="button" class="btn-outline" data-atajo="imprimir" @click="imprimirRecibo(detalle.id)"><Icon name="factura" :size="16" /> Recibo</button>
+      <button v-if="detalle.tipo_comprobante !== 'NV'" type="button" class="btn-outline" @click="abrirRide(detalle.id)"><Icon name="download" :size="16" /> RIDE (PDF)</button>
+      <button v-if="!soloLectura && detalle.tipo_comprobante !== 'NV'" type="button" class="btn-outline" @click="descargarXml(detalle)"><Icon name="download" :size="16" /> XML</button>
+      <button v-if="!soloLectura && detalle.estado === 'EMITIDA' && detalle.tipo_comprobante !== 'NV'" type="button" class="btn-outline" @click="router.push({ path: '/guias-remision', query: { factura: detalle.id } })">Guía de remisión…</button>
       <button v-if="puedeDevolver(detalle)" type="button" class="btn-outline" @click="devolucion = true">Nota de crédito…</button>
-      <button v-if="esAdmin() && detalle.estado === 'EMITIDA'" type="button" class="btn-outline" :disabled="!!detalle.impedimento_edicion" :title="detalle.impedimento_edicion || ''" @click="editando = true">Editar factura…</button>
-      <button v-if="esAdmin() && detalle.estado === 'EMITIDA'" type="button" class="btn-outline text-bad-ink" :disabled="!!detalle.impedimento_anulacion" :title="detalle.impedimento_anulacion || ''" @click="anularFactura(detalle)">Anular factura…</button>
+      <button v-if="esAdmin() && detalle.estado === 'EMITIDA' && detalle.tipo_comprobante !== 'NV'" type="button" class="btn-outline" :disabled="!!detalle.impedimento_edicion" :title="detalle.impedimento_edicion || ''" @click="editando = true">Editar factura…</button>
+      <button v-if="esAdmin() && detalle.estado === 'EMITIDA'" type="button" class="btn-outline text-bad-ink" :disabled="!!detalle.impedimento_anulacion" :title="detalle.impedimento_anulacion || ''" @click="anularFactura(detalle)">{{ detalle.tipo_comprobante === 'NV' ? 'Anular nota de venta…' : 'Anular factura…' }}</button>
       <button type="button" class="btn-primary" @click="detalle = null">Cerrar</button>
     </template>
   </ModalDialog>

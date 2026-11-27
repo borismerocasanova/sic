@@ -55,7 +55,7 @@ async function guardar() {
   <section class="card flex flex-col gap-4 p-5">
     <div class="flex flex-wrap items-end gap-3">
       <div class="min-w-[240px] flex-1"><label for="cl-q" class="label">Buscar</label><input id="cl-q" v-model="q" class="input" placeholder="Nombre, cédula o RUC" /></div>
-      <button type="button" class="btn-primary" @click="nuevo"><Icon name="plus" :size="18" /> Nuevo cliente</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary" @click="nuevo"><Icon name="plus" :size="18" /> Nuevo cliente</button>
     </div>
     <div class="overflow-x-auto">
       <table class="w-full min-w-[640px] border-collapse text-sm">

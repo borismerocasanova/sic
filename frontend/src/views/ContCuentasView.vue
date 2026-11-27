@@ -18,7 +18,7 @@ const tipoClase = { ACTIVO: 'text-brand-deep', PASIVO: 'text-warn-ink', PATRIMON
   <section class="flex flex-col gap-4">
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div><label for="pc-q" class="label">Buscar cuenta</label><input id="pc-q" v-model="q" class="input" placeholder="Código o nombre" autocomplete="off" /></div>
-      <button type="button" class="btn-primary" @click="router.push('/contabilidad/cuentas/nueva')"><Icon name="plus" :size="18" /> Nueva cuenta</button>
+      <button data-atajo="nuevo" type="button" class="btn-primary" @click="router.push('/contabilidad/cuentas/nueva')"><Icon name="plus" :size="18" /> Nueva cuenta</button>
     </div>
     <div class="card overflow-x-auto p-2 sm:p-4">
       <table class="w-full min-w-[560px] border-collapse text-sm">
