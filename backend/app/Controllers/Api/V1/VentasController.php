@@ -13,7 +13,7 @@ class VentasController extends BaseApi
         $u  = $this->usuario();
         $db = db_connect();
         $b  = $db->table('ventas v')
-            ->select('e.nombre AS agencia, v.establecimiento, v.punto_emision, v.id, v.numero, v.fecha_emision, v.importe_total, v.estado, c.razon_social AS cliente, c.identificacion, u.nombre AS vendedor, ce.id AS comprobante_id, ce.estado AS estado_sri, ce.clave_acceso, (v.estado = \'ANULADA\' AND ce.estado = \'AUTORIZADO\' AND v.anulacion_sri_confirmada_at IS NULL) AS anular_en_sri', false)
+            ->select('e.nombre AS agencia, v.establecimiento, v.punto_emision, v.tipo_comprobante, v.id, v.numero, v.fecha_emision, v.importe_total, v.estado, c.razon_social AS cliente, c.identificacion, u.nombre AS vendedor, ce.id AS comprobante_id, ce.estado AS estado_sri, ce.clave_acceso, (v.estado = \'ANULADA\' AND ce.estado = \'AUTORIZADO\' AND v.anulacion_sri_confirmada_at IS NULL) AS anular_en_sri', false)
             ->join('clientes c', 'c.id = v.cliente_id')->join('usuarios u', 'u.id = v.usuario_id')
             ->join('puntos_emision pe', 'pe.id = v.punto_emision_id', 'left')->join('establecimientos e', 'e.id = pe.establecimiento_id', 'left')
             ->join('comprobantes_electronicos ce', 'ce.venta_id = v.id', 'left');
@@ -31,6 +31,9 @@ class VentasController extends BaseApi
         if ($this->request->getGet('anulacion_sri_pendiente') === '1') { // anuladas que estaban autorizadas y falta confirmar su anulación en el SRI
             $b->where('v.estado', 'ANULADA')->where('ce.estado', 'AUTORIZADO')->where('v.anulacion_sri_confirmada_at IS NULL', null, false);
         }
+        if ($tipo = ['FACTURA' => '01', 'NOTA_VENTA' => 'NV'][(string) $this->request->getGet('tipo')] ?? null) {
+            $b->where('v.tipo_comprobante', $tipo);
+        }
         if (in_array($this->request->getGet('estado'), ['EMITIDA', 'ANULADA'], true)) {
             $b->where('v.estado', $this->request->getGet('estado'));
         }
@@ -45,7 +48,7 @@ class VentasController extends BaseApi
         }
         $total = $b->countAllResults(false);
         $r = $db->query('SELECT COUNT(*) n, COALESCE(SUM(t.estado = \'ANULADA\'), 0) anuladas, COALESCE(SUM(t.estado <> \'ANULADA\' AND t.estado_sri = \'AUTORIZADO\'), 0) autorizadas,
-            COALESCE(SUM(t.estado <> \'ANULADA\' AND (t.estado_sri IS NULL OR t.estado_sri <> \'AUTORIZADO\')), 0) por_autorizar, COALESCE(SUM(CASE WHEN t.estado <> \'ANULADA\' THEN t.importe_total ELSE 0 END), 0) vendido
+            COALESCE(SUM(t.estado <> \'ANULADA\' AND t.tipo_comprobante = \'01\' AND (t.estado_sri IS NULL OR t.estado_sri <> \'AUTORIZADO\')), 0) por_autorizar, COALESCE(SUM(CASE WHEN t.estado <> \'ANULADA\' THEN t.importe_total ELSE 0 END), 0) vendido
             FROM (' . $b->getCompiledSelect(false) . ') t')->getRowArray(); // resumen de todo lo filtrado, no solo de la página
         $resumen = ['ventas' => (int) $r['n'], 'autorizadas' => (int) $r['autorizadas'], 'por_autorizar' => (int) $r['por_autorizar'], 'anuladas' => (int) $r['anuladas'], 'vendido' => round((float) $r['vendido'], 2)];
         $items = $b->orderBy('v.id', 'DESC')->limit($limit, $offset)->get()->getResultArray();
@@ -204,6 +207,9 @@ class VentasController extends BaseApi
         $doc = $this->documento($id);
         if (! $doc) {
             return $this->failNotFound('Venta no encontrada.');
+        }
+        if ($doc['venta']['tipo_comprobante'] === \App\Services\VentaService::TIPO_NOTA_VENTA) {
+            return $this->respond(['mensaje' => 'Las notas de venta no tienen RIDE: imprima el recibo.'], 409);
         }
 
         return $this->response->setContentType('application/pdf')

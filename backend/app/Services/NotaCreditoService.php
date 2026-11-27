@@ -56,9 +56,9 @@ class NotaCreditoService
 
         return [
             'venta' => ['id' => (int) $v['id'], 'numero' => $v['numero'], 'cliente' => $v['cliente'], 'identificacion' => $v['identificacion'], 'importe_total' => (float) $v['importe_total'], 'estado_sri' => $v['estado_sri'], 'estado' => $v['estado']],
-            'permitida' => $v['estado'] === 'EMITIDA' && $v['estado_sri'] === 'AUTORIZADO' && $v['tipo_identificacion'] !== Identificacion::CONSUMIDOR_FINAL,
-            'motivo_no_permitida' => $v['tipo_identificacion'] === Identificacion::CONSUMIDOR_FINAL ? 'Las notas de crédito solo se emiten a clientes identificados, no a consumidor final.'
-                : ($v['estado'] !== 'EMITIDA' ? 'La factura está anulada.' : ($v['estado_sri'] !== 'AUTORIZADO' ? 'La factura aún no está autorizada por el SRI. Envíela desde Comprobantes electrónicos.' : null)),
+            'permitida' => $v['tipo_comprobante'] !== VentaService::TIPO_NOTA_VENTA && $v['estado'] === 'EMITIDA' && $v['estado_sri'] === 'AUTORIZADO' && $v['tipo_identificacion'] !== Identificacion::CONSUMIDOR_FINAL,
+            'motivo_no_permitida' => $v['tipo_comprobante'] === VentaService::TIPO_NOTA_VENTA ? 'Una nota de venta no admite nota de crédito: anúlela y emita otra.' : ($v['tipo_identificacion'] === Identificacion::CONSUMIDOR_FINAL ? 'Las notas de crédito solo se emiten a clientes identificados, no a consumidor final.'
+                : ($v['estado'] !== 'EMITIDA' ? 'La factura está anulada.' : ($v['estado_sri'] !== 'AUTORIZADO' ? 'La factura aún no está autorizada por el SRI. Envíela desde Comprobantes electrónicos.' : null))),
             'lineas' => $lineas, 'notas' => $notas,
             'acreditado' => round($acreditado, 2), 'saldo' => max(0.0, round((float) $v['importe_total'] - $acreditado, 2)),
         ];
@@ -101,6 +101,9 @@ class NotaCreditoService
         $v = $this->db->query('SELECT * FROM ventas WHERE id = ? FOR UPDATE', [$ventaId])->getRowArray(); // serializa devoluciones de una misma factura
         if (! $v) {
             throw self::error('Factura no encontrada.', 404);
+        }
+        if ($v['tipo_comprobante'] === VentaService::TIPO_NOTA_VENTA) {
+            throw self::error('Una nota de venta no admite nota de crédito: anúlela y emita otra.', 409);
         }
         $cliente = $this->db->table('clientes')->where('id', $v['cliente_id'])->get()->getRowArray();
         if ($cliente['tipo_identificacion'] === Identificacion::CONSUMIDOR_FINAL) {

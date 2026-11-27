@@ -189,9 +189,10 @@ class SyncController extends BaseApi
         $db = db_connect();
         $b = $db->table('ventas v')
             ->select("v.*, ce.clave_acceso, ce.ambiente, ce.numero_autorizacion, ce.fecha_autorizacion, ce.xml_autorizado, {$cambio} AS cambio", false)
-            ->select('c.tipo_identificacion, c.identificacion, c.razon_social, c.direccion, c.email, c.telefono, u.username AS usuario_login, u.nombre AS usuario_nombre')
+            ->select('c.tipo_identificacion, c.identificacion, c.razon_social, c.direccion, c.email, c.telefono, u.username AS usuario_login, u.nombre AS usuario_nombre, pa.numero AS plan_numero')
             ->join('comprobantes_electronicos ce', 'ce.venta_id = v.id')
             ->join('usuarios u', 'u.id = v.usuario_id', 'left')
+            ->join('planes_acumulativos pa', 'pa.id = v.plan_id', 'left')
             ->join('clientes c', 'c.id = v.cliente_id')
             ->where('ce.estado', 'AUTORIZADO')->where('v.tipo_comprobante', '01');
         if ($desde = trim((string) $this->request->getGet('desde'))) {
@@ -214,8 +215,8 @@ class SyncController extends BaseApi
     {
         $b = db_connect()->table('ventas v')
             ->select('v.*, ce.clave_acceso, ce.ambiente, ce.numero_autorizacion, ce.fecha_autorizacion, ce.xml_autorizado, GREATEST(v.updated_at, ce.updated_at) AS cambio', false)
-            ->select('c.tipo_identificacion, c.identificacion, c.razon_social, c.direccion, c.email, c.telefono, u.username AS usuario_login, u.nombre AS usuario_nombre')
-            ->join('comprobantes_electronicos ce', 'ce.venta_id = v.id')->join('clientes c', 'c.id = v.cliente_id')->join('usuarios u', 'u.id = v.usuario_id', 'left')
+            ->select('c.tipo_identificacion, c.identificacion, c.razon_social, c.direccion, c.email, c.telefono, u.username AS usuario_login, u.nombre AS usuario_nombre, pa.numero AS plan_numero')
+            ->join('comprobantes_electronicos ce', 'ce.venta_id = v.id')->join('clientes c', 'c.id = v.cliente_id')->join('usuarios u', 'u.id = v.usuario_id', 'left')->join('planes_acumulativos pa', 'pa.id = v.plan_id', 'left')
             ->where('ce.estado', 'AUTORIZADO');
         $b->groupStart()->where('ce.clave_acceso', (string) $clave)->orWhere('v.numero', (string) $clave)->groupEnd();
         $f = $b->get()->getRowArray();
@@ -265,6 +266,7 @@ class SyncController extends BaseApi
         $b  = $db->table('notas_credito n')
             ->select('n.*, v.numero AS factura, v.fecha_emision AS factura_fecha, ce.clave_acceso, ce.ambiente, ce.numero_autorizacion, ce.fecha_autorizacion, ce.xml_autorizado, ce.updated_at AS cambio')
             ->select('c.tipo_identificacion, c.identificacion, c.razon_social, c.email, v.vendedor_empleado_id AS vendedor_id')
+            ->select("COALESCE((SELECT pe.establecimiento_id FROM sesiones_caja sc JOIN puntos_emision pe ON pe.id = sc.punto_emision_id WHERE sc.id = n.sesion_caja_id), (SELECT ev.id FROM establecimientos ev WHERE ev.codigo = v.establecimiento)) AS establecimiento_id", false)
             ->join('comprobantes_electronicos ce', 'ce.nota_credito_id = n.id')->join('ventas v', 'v.id = n.venta_id')->join('clientes c', 'c.id = n.cliente_id')
             ->where('ce.estado', 'AUTORIZADO');
         if ($desde = trim((string) $this->request->getGet('desde'))) {
@@ -291,7 +293,7 @@ class SyncController extends BaseApi
             'factura_modificada' => ['numero' => $n['factura'], 'fecha_emision' => $n['factura_fecha']],
             'cliente' => ['tipo_identificacion' => $n['tipo_identificacion'], 'identificacion' => $n['identificacion'], 'razon_social' => $n['razon_social'], 'email' => $n['email']],
             'total_sin_impuestos' => (float) $n['total_sin_impuestos'], 'total_iva' => (float) $n['total_iva'], 'importe_total' => (float) $n['importe_total'],
-            'usuario_id' => (int) $n['usuario_id'], 'vendedor_id' => $n['vendedor_id'] !== null ? (int) $n['vendedor_id'] : null, // vendedor de la factura modificada
+            'establecimiento_id' => $n['establecimiento_id'] !== null ? (int) $n['establecimiento_id'] : null, 'usuario_id' => (int) $n['usuario_id'], 'vendedor_id' => $n['vendedor_id'] !== null ? (int) $n['vendedor_id'] : null, // vendedor de la factura modificada
             'detalles' => $det[$n['id']] ?? [], 'modificado' => $n['cambio'],
         ] + ($xml ? ['xml_autorizado' => $n['xml_autorizado']] : []), $filas);
 
@@ -357,9 +359,11 @@ class SyncController extends BaseApi
             'tarjeta' => $r['tarjeta_tipo'] !== null ? ['tarjeta_id' => $r['tarjeta_id'] !== null ? (int) $r['tarjeta_id'] : null, 'tipo' => $r['tarjeta_tipo'], 'voucher' => $r['numero_voucher'], 'lote' => $r['tarjeta_lote'],
                 'banco_emisor_id' => $r['banco_tarjeta_id'] !== null ? (int) $r['banco_tarjeta_id'] : null, 'banco_emisor' => $r['banco_tarjeta']] : null,
             'comprobante_imagen' => (bool) $r['tiene_comprobante'] ? "/sync/pagos/COBRO/{$r['id']}/comprobante" : null,
+            'documento_tipo' => ($r['venta_tipo'] ?? null) === 'NV' ? 'NOTA_VENTA' : 'FACTURA', // una nota de venta a crédito no es una factura del SRI
             'nota_credito' => $r['nota_credito'],
             'retencion' => $r['tipo'] === 'RETENCION' ? ['numero' => $r['ret_numero'], 'autorizacion' => $r['ret_autorizacion'], 'renta' => (float) $r['ret_renta'], 'iva' => (float) $r['ret_iva']] : null,
             'cierre_caja' => $r['sesion_caja_id'] ? 'CC-' . str_pad((string) $r['sesion_caja_id'], 6, '0', STR_PAD_LEFT) : null,
+            'establecimiento_id' => $r['establecimiento_id'] !== null ? (int) $r['establecimiento_id'] : null, // agencia donde se recibió el pago
             'usuario_id' => (int) $r['usuario_id'], 'usuario' => $r['usuario'], 'vendedor_id' => $r['vendedor_id'] !== null ? (int) $r['vendedor_id'] : null, // vendedor de la factura que se paga
             'registrado' => $r['created_at'], 'modificado' => $r['updated_at'],
         ], $filas);
@@ -400,8 +404,9 @@ class SyncController extends BaseApi
     /** Abonos y devoluciones de un plan con todos sus datos de pago (forma, documento bancario, tarjeta, comprobante, caja). */
     private function abonosPlan(int $planId): array
     {
-        $filas = db_connect()->query("SELECT m.*, fp.codigo_sri, eo.nombre AS entidad_origen, bt.nombre AS banco_tarjeta, tt.id AS tarjeta_id, cb.numero AS cuenta_destino, u.nombre AS usuario, m.usuario_id
-            FROM plan_movimientos m LEFT JOIN formas_pago fp ON fp.codigo = m.forma_pago_codigo LEFT JOIN entidades_financieras eo ON eo.id = m.entidad_origen_id LEFT JOIN entidades_financieras bt ON bt.id = m.banco_tarjeta_id
+        $filas = db_connect()->query("SELECT m.*, fp.codigo_sri, eo.nombre AS entidad_origen, bt.nombre AS banco_tarjeta, tt.id AS tarjeta_id, cb.numero AS cuenta_destino, u.nombre AS usuario, m.usuario_id, es.id AS establecimiento_id, es.codigo AS establecimiento
+            FROM plan_movimientos m LEFT JOIN planes_acumulativos pl ON pl.id = m.plan_id
+            LEFT JOIN establecimientos es ON es.id = COALESCE(m.establecimiento_id, (SELECT pe.establecimiento_id FROM sesiones_caja sc JOIN puntos_emision pe ON pe.id = sc.punto_emision_id WHERE sc.id = m.sesion_caja_id), pl.establecimiento_id) LEFT JOIN formas_pago fp ON fp.codigo = m.forma_pago_codigo LEFT JOIN entidades_financieras eo ON eo.id = m.entidad_origen_id LEFT JOIN entidades_financieras bt ON bt.id = m.banco_tarjeta_id
             LEFT JOIN tipos_tarjeta tt ON tt.nombre = m.tarjeta_tipo LEFT JOIN cuentas_bancarias cb ON cb.id = m.cuenta_empresa_id LEFT JOIN usuarios u ON u.id = m.usuario_id WHERE m.plan_id = ? ORDER BY m.id", [$planId])->getResultArray();
 
         return array_map(static fn ($m) => [
@@ -414,6 +419,7 @@ class SyncController extends BaseApi
             'banco_emisor_tarjeta_id' => $m['banco_tarjeta_id'] !== null ? (int) $m['banco_tarjeta_id'] : null, 'banco_emisor_tarjeta' => $m['banco_tarjeta'],
             'comprobante_imagen' => $m['comprobante'] ? "/sync/pagos/PLAN/{$m['id']}/comprobante" : null,
             'cierre_caja' => $m['sesion_caja_id'] ? 'CC-' . str_pad((string) $m['sesion_caja_id'], 6, '0', STR_PAD_LEFT) : null,
+            'establecimiento_id' => $m['establecimiento_id'] !== null ? (int) $m['establecimiento_id'] : null, 'establecimiento' => $m['establecimiento'], // agencia donde se recibió el abono
             'observaciones' => $m['observaciones'], 'usuario_id' => (int) $m['usuario_id'], 'usuario' => $m['usuario'], 'registrado' => $m['created_at'], 'modificado' => $m['updated_at'],
         ], $filas);
     }
@@ -443,7 +449,7 @@ class SyncController extends BaseApi
         $formas = array_column($db->table('formas_pago')->select('codigo, codigo_sri')->get()->getResultArray(), 'codigo_sri', 'codigo');
 
         return [
-            'numero' => $p['numero'], 'estado' => $p['estado'], 'fecha' => $p['fecha'], 'completado' => $p['completado_at'], 'usuario_id' => (int) $p['usuario_id'], 'usuario' => $p['usuario'],
+            'numero' => $p['numero'], 'estado' => $p['estado'], 'fecha' => $p['fecha'], 'completado' => $p['completado_at'], 'establecimiento_id' => $p['establecimiento_id'] !== null ? (int) $p['establecimiento_id'] : null, 'usuario_id' => (int) $p['usuario_id'], 'usuario' => $p['usuario'], 'vendedor_id' => ($p['vendedor_empleado_id'] ?? null) !== null ? (int) $p['vendedor_empleado_id'] : null, 'vendedor' => $p['vendedor_nombre'] ?? null,
             'observaciones' => $p['observaciones'], 'precio_congelado' => (int) $p['precio_congelado'] === 1,
             'cliente' => ['tipo_identificacion' => $p['tipo_identificacion'], 'identificacion' => $p['identificacion'], 'razon_social' => $p['cliente'], 'direccion' => $cli['direccion'] ?? null, 'email' => $cli['email'] ?? null, 'telefono' => $cli['telefono'] ?? null],
             'total_referencial' => (float) $p['total_referencial'], 'abonado' => (float) $p['acumulado'], 'aplicado' => (float) $p['aplicado'], 'saldo' => (float) $p['disponible'],
@@ -455,7 +461,7 @@ class SyncController extends BaseApi
             'facturas' => array_map(static fn ($f) => [
                 'numero' => $f['numero'], 'clave_acceso' => $claves[$f['id']]['clave_acceso'] ?? null, 'estado_sri' => $claves[$f['id']]['estado'] ?? null, 'fecha_emision' => $f['fecha_emision'],
                 'importe_total' => (float) $f['importe_total'], 'pagado_con_plan' => (float) $f['pagado_con_plan'], 'anulada' => $f['estado'] === 'ANULADA',
-                'usuario_id' => (int) $f['usuario_id'], 'vendedor_id' => $f['vendedor_empleado_id'] !== null ? (int) $f['vendedor_empleado_id'] : null,
+                'establecimiento_id' => $f['establecimiento_id'] !== null ? (int) $f['establecimiento_id'] : null, 'usuario_id' => (int) $f['usuario_id'], 'vendedor_id' => $f['vendedor_empleado_id'] !== null ? (int) $f['vendedor_empleado_id'] : null,
             ], $p['facturas']),
         ];
     }
@@ -488,19 +494,25 @@ class SyncController extends BaseApi
                 'base_imponible' => (float) $d['base_imponible'], 'tarifa_iva' => (float) $d['tarifa'], 'valor_iva' => (float) $d['valor_iva'],
             ];
         }
+        $estId = array_column($db->table('establecimientos')->select('id, codigo')->get()->getResultArray(), 'id', 'codigo'); // código SRI => id
+        $estDe = [];
+        foreach ($filas as $f) {
+            $estDe[$f['id']] = isset($estId[$f['establecimiento']]) ? (int) $estId[$f['establecimiento']] : null;
+        }
         $sql = 'SELECT p.*, fp.codigo_sri, bt.nombre AS banco_tarjeta, tt.id AS tarjeta_id, e.nombre AS entidad, cb.numero AS numero_cuenta FROM venta_pagos p LEFT JOIN formas_pago fp ON fp.codigo = p.forma_pago_codigo LEFT JOIN entidades_financieras bt ON bt.id = p.banco_tarjeta_id LEFT JOIN tipos_tarjeta tt ON tt.nombre = p.tarjeta_tipo LEFT JOIN entidades_financieras e ON e.id = p.entidad_origen_id LEFT JOIN cuentas_bancarias cb ON cb.id = p.cuenta_empresa_id WHERE p.venta_id IN (' . implode(',', array_map('intval', $ids)) . ')';
         foreach ($db->query($sql)->getResultArray() as $p) {
-            $pag[$p['venta_id']][] = [
+            $pag[$p['venta_id']][] = ['establecimiento_id' => $estDe[$p['venta_id']] ?? null] + [
                 'forma_pago' => $p['codigo_sri'] ?? $p['forma_pago_codigo'], 'forma_pago_interna' => $p['forma_pago_codigo'], 'tarjeta_id' => $p['tarjeta_id'] !== null ? (int) $p['tarjeta_id'] : null, 'tarjeta' => $p['tarjeta_tipo'], 'voucher' => $p['numero_voucher'], 'lote' => $p['tarjeta_lote'], 'banco_emisor_tarjeta_id' => $p['banco_tarjeta_id'] !== null ? (int) $p['banco_tarjeta_id'] : null, 'banco_emisor_tarjeta' => $p['banco_tarjeta'], 'total' => (float) $p['total'], 'tipo_documento' => $p['tipo_documento'],
                 'numero_documento' => $p['numero_documento'], 'fecha_documento' => $p['fecha_documento'], 'entidad_origen_id' => $p['entidad_origen_id'] !== null ? (int) $p['entidad_origen_id'] : null, 'entidad_origen' => $p['entidad'], 'cuenta_destino_id' => $p['cuenta_empresa_id'] !== null ? (int) $p['cuenta_empresa_id'] : null, 'cuenta_destino' => $p['numero_cuenta'] ?? null,
                 'credito' => (int) ($p['credito'] ?? 0) === 1, 'plazo' => $p['plazo'] !== null ? (int) $p['plazo'] : null,
             ];
         }
 
-        return array_map(static function ($f) use ($det, $pag, $xml) {
+        return array_map(static function ($f) use ($det, $pag, $xml, $estDe) {
             $o = [
-                'numero' => $f['numero'], 'establecimiento' => $f['establecimiento'], 'punto_emision' => $f['punto_emision'], 'secuencial' => $f['secuencial'],
+                'numero' => $f['numero'], 'establecimiento_id' => $estDe[$f['id']] ?? null, 'establecimiento' => $f['establecimiento'], 'punto_emision' => $f['punto_emision'], 'secuencial' => $f['secuencial'],
                 'clave_acceso' => $f['clave_acceso'], 'ambiente' => (int) $f['ambiente'],
+                'plan_acumulativo' => $f['plan_numero'] ?? null, // código del plan (PA-000001) si la factura se emitió desde un plan acumulativo
                 'vendedor_id' => isset($f['vendedor_empleado_id']) ? (int) $f['vendedor_empleado_id'] : null, 'usuario_id' => isset($f['usuario_id']) ? (int) $f['usuario_id'] : null, 'usuario' => $f['usuario_login'] ?? null, 'usuario_nombre' => $f['usuario_nombre'] ?? null, 'vendedor' => $f['vendedor_nombre'] ?? null, 'observaciones' => $f['observaciones'] ?? null, 'orden_compra' => $f['orden_compra_numero'] ?? null,
                 'numero_autorizacion' => $f['numero_autorizacion'], 'fecha_autorizacion' => $f['fecha_autorizacion'], 'fecha_emision' => $f['fecha_emision'],
                 'anulada' => $f['estado'] === 'ANULADA',

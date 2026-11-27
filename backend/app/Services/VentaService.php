@@ -16,6 +16,9 @@ class VentaService
     private BaseConnection $db;
     private ?int $planIgnorado = null; // plan cuyos abonos no cuentan como documentos duplicados (se están facturando)
 
+    /** Tipo de comprobante de una nota de venta (la factura electrónica es '01'). */
+    public const TIPO_NOTA_VENTA = 'NV';
+
     public function __construct()
     {
         $this->db = db_connect();
@@ -35,6 +38,13 @@ class VentaService
     public function emitir(array $in, array $usuario, ?array $plan = null, bool $preciosDelServidor = false): array
     {
         $this->planIgnorado = $plan['id'] ?? null;
+        $nv = ($in['tipo_documento'] ?? '') === 'NOTA_VENTA'; // nota de venta: documento interno, sin comprobante electrónico ni envío al SRI
+        if ($nv && ! \App\Libraries\Modulos::activo('notas_venta')) {
+            throw self::error('Las notas de venta están desactivadas: actívelas en Configuración › Módulos del sistema.', 409);
+        }
+        if ($nv && ($plan || ! empty($in['proforma_id']))) {
+            throw self::error('Las notas de venta no se emiten desde órdenes de venta ni planes acumulativos: use una factura.');
+        }
         $sesion = \App\Libraries\Caja::sesion($usuario);
         if (! $sesion) {
             throw self::error(\App\Libraries\Caja::usa() ? 'Debe abrir la caja antes de vender.' : 'Seleccione la agencia donde va a vender.', 409);
@@ -81,7 +91,7 @@ class VentaService
 
         $this->db->transException(true)->transStart();
         try {
-            $resultado = $this->persistir($in, $items, $usuario, $sesion, $empresa, $cliente, null, $plan);
+            $resultado = $this->persistir($in, $items, $usuario, $sesion, $empresa, $cliente, null, $plan, $nv);
             unset($resultado['_comprobantes_conservados']);
             $this->db->transComplete();
         } catch (\CodeIgniter\Database\Exceptions\DatabaseException $e) {
@@ -113,6 +123,9 @@ class VentaService
     public function impedimento(array $v, bool $edicion): ?string
     {
         $accion = $edicion ? 'editar' : 'anular';
+        if ($edicion && ($v['tipo_comprobante'] ?? '') === self::TIPO_NOTA_VENTA) {
+            return 'Las notas de venta no se editan: anúlela y emita otra.';
+        }
         if ($v['estado'] !== 'EMITIDA') {
             return 'La factura ya está anulada.';
         }
@@ -299,7 +312,7 @@ class VentaService
      * @param ?array $edicion venta existente que se está corrigiendo (se conserva su número, fecha, caja y emisor; se regenera la clave de acceso)
      * @param ?array $plan    plan acumulativo que se liquida: ['id' => int, 'abonos' => filas de plan_movimientos]; los abonos pagan la factura
      */
-    private function persistir(array $in, array $items, array $usuario, array $sesion, array $empresa, array $cliente, ?array $edicion = null, ?array $plan = null): array
+    private function persistir(array $in, array $items, array $usuario, array $sesion, array $empresa, array $cliente, ?array $edicion = null, ?array $plan = null, bool $nv = false): array
     {
         // --- Proforma: se bloquea para que dos cajas no la facturen a la vez
         if (! empty($in['proforma_id'])) {
@@ -336,6 +349,10 @@ class VentaService
                 throw self::error("Cantidad inválida para {$p['nombre']}.");
             }
             $precio = isset($i['precio_override']) ? (float) $i['precio_override'] : (float) $p['precio']; // precio negociado de la proforma
+            $tarifaOrig = (float) $p['tarifa'];
+            if ($nv) { // nota de venta: el precio es el PVP final del producto (con IVA incluido), sin desglose de IVA
+                $precio = Precios::conIva($precio, $tarifaOrig);
+            }
             $pct    = isset($i['descuento_pct']) ? (float) $i['descuento_pct'] : null;
             $desc   = $pct !== null ? CalculadoraVenta::r2(CalculadoraVenta::r2($cant * $precio) * $pct / 100) : max(0.0, (float) ($i['descuento'] ?? 0));
             if ($desc > CalculadoraVenta::r2($cant * $precio)) {
@@ -345,16 +362,17 @@ class VentaService
             // En las órdenes el mínimo ya se validó al armar la proforma.
             if (empty($in['proforma_id']) && $desc > 0 && Precios::controlaMinimo()) {
                 $neto   = ($cant * $precio - $desc) / $cant;
+                $netoCon = $nv ? $neto : Precios::conIva($neto, $tarifaOrig); // precio final con IVA por unidad
                 $minimo = Precios::minimoEfectivo($p, Precios::margenMinimo());
-                if (Precios::conIva($neto, (float) $p['tarifa']) < Precios::conIva($minimo, (float) $p['tarifa']) - 0.005) {
-                    throw self::error("El precio de «{$p['nombre']}» con el descuento (" . number_format(Precios::conIva($neto, (float) $p['tarifa']), 2) . ') es menor al mínimo permitido (' . number_format(Precios::conIva($minimo, (float) $p['tarifa']), 2) . ').', 422);
+                if ($netoCon < Precios::conIva($minimo, (float) $p['tarifa']) - 0.005) {
+                    throw self::error("El precio de «{$p['nombre']}» con el descuento (" . number_format($netoCon, 2) . ') es menor al mínimo permitido (' . number_format(Precios::conIva($minimo, (float) $p['tarifa']), 2) . ').', 422);
                 }
             }
             $pedido[$p['id']] = ($pedido[$p['id']] ?? 0) + $cant;
             // Precio final con IVA por unidad: el acordado en la orden, o el de lista menos el % de descuento
-            $pvpLista = Precios::conIva($precio, (float) $p['tarifa']);
+            $pvpLista = $nv ? $precio : Precios::conIva($precio, $tarifaOrig);
             $pvp      = isset($i['pvp']) ? (float) $i['pvp'] : ($pct !== null ? CalculadoraVenta::r2($pvpLista * (1 - $pct / 100)) : ($desc <= 0 ? $pvpLista : null));
-            $lineasIn[]       = ['producto' => $p, 'cantidad' => $cant, 'precio_unitario' => $precio, 'descuento' => $desc] + ($pct !== null ? ['descuento_pct' => $pct] : []) + ($pvp !== null ? ['pvp' => $pvp] : []);
+            $lineasIn[]       = ['producto' => $nv ? ['tarifa' => 0, 'codigo_impuesto' => '2', 'codigo_porcentaje' => '0'] + $p : $p, 'cantidad' => $cant, 'precio_unitario' => $precio, 'descuento' => $desc] + ($pct !== null ? ['descuento_pct' => $pct] : []) + ($pvp !== null ? ['pvp' => $pvp] : []);
         }
 
         // El stock es del establecimiento donde se factura (el del punto de emisión de la caja)
@@ -383,7 +401,7 @@ class VentaService
         }
 
         // Consumidor final: tope normativo
-        if ($cliente['tipo_identificacion'] === Identificacion::CONSUMIDOR_FINAL && $total > Identificacion::LIMITE_CONSUMIDOR_FINAL) {
+        if (! $nv && $cliente['tipo_identificacion'] === Identificacion::CONSUMIDOR_FINAL && $total > Identificacion::LIMITE_CONSUMIDOR_FINAL) {
             throw self::error(sprintf(
                 'Las ventas a consumidor final no pueden superar $%.2f. Identifique al cliente con cédula o RUC.',
                 Identificacion::LIMITE_CONSUMIDOR_FINAL
@@ -391,7 +409,7 @@ class VentaService
         }
 
         // --- Pagos: la suma de pagos del comprobante debe ser igual al importe total
-        $umbral = (float) ($empresa['monto_sistema_financiero'] ?? 500);
+        $umbral = $nv ? 0.0 : (float) ($empresa['monto_sistema_financiero'] ?? 500); // la exigencia de pagar por el sistema financiero es de las facturas
         $aplicado = 0.0;
         $abonoPagos = [];
         if ($plan) { // los abonos del plan pagan primero (por orden de llegada); lo que falte se cobra ahora
@@ -420,10 +438,10 @@ class VentaService
         } else {
             $sec = $this->db->query(
                 'SELECT id, ultimo FROM secuenciales WHERE punto_emision_id = ? AND tipo_comprobante = ? FOR UPDATE',
-                [$pe['id'], FacturaXml::TIPO]
+                [$pe['id'], $nv ? self::TIPO_NOTA_VENTA : FacturaXml::TIPO]
             )->getRowArray();
             if (! $sec) {
-                $this->db->table('secuenciales')->insert(['punto_emision_id' => $pe['id'], 'tipo_comprobante' => FacturaXml::TIPO, 'ultimo' => 0]);
+                $this->db->table('secuenciales')->insert(['punto_emision_id' => $pe['id'], 'tipo_comprobante' => $nv ? self::TIPO_NOTA_VENTA : FacturaXml::TIPO, 'ultimo' => 0]);
                 $sec = ['id' => $this->db->insertID(), 'ultimo' => 0];
             }
             $nuevo      = (int) $sec['ultimo'] + 1;
@@ -441,9 +459,9 @@ class VentaService
 
         $cab = [
             'sesion_caja_id' => $sesion['id'], 'usuario_id' => $edicion['usuario_id'] ?? $usuario['id'], 'cliente_id' => $cliente['id'],
-            'punto_emision_id' => $pe['id'], 'tipo_comprobante' => FacturaXml::TIPO,
+            'punto_emision_id' => $pe['id'], 'tipo_comprobante' => $nv ? self::TIPO_NOTA_VENTA : FacturaXml::TIPO,
             'establecimiento' => $pe['estab'], 'punto_emision' => $pe['codigo'], 'secuencial' => $secuencial,
-            'numero' => "{$pe['estab']}-{$pe['codigo']}-{$secuencial}", 'fecha_emision' => $ahora,
+            'numero' => ($nv ? 'NV-' : '') . "{$pe['estab']}-{$pe['codigo']}-{$secuencial}", 'fecha_emision' => $ahora,
             'total_sin_impuestos' => $calculo['total_sin_impuestos'], 'total_descuento' => $calculo['total_descuento'],
             'total_iva' => $calculo['total_iva'], 'importe_total' => $total, 'pagado' => $recibido, 'vuelto' => $vuelto,
             'bodega_id' => $estabId, 'vendedor_empleado_id' => $vendedor['empleado_id'], 'vendedor_nombre' => $vendedor['nombre'], 'orden_compra_numero' => $ordenCompra,
@@ -492,22 +510,26 @@ class VentaService
             InventarioService::descontar((int) $pid, $estabId, $cant, $ventaId, (int) $usuario['id']);
         }
 
-        // --- Comprobante electrónico (XML sin firmar; la firma y el envío al SRI son asíncronos)
-        $clave = ClaveAcceso::generar(
-            new \DateTimeImmutable($ahora), FacturaXml::TIPO, $empresa['ruc'], (int) $empresa['ambiente'],
-            $pe['estab'], $pe['codigo'], $secuencial, (int) $empresa['tipo_emision']
-        );
-        $xml = (new FacturaXml())->generar($empresa, $cab, $cliente, $calculo, $this->pagosSri($pagos), $clave, $pe['estab_dir'], $pe['estab_nombre_comercial']);
-        if ($edicion) { // nueva clave de acceso: el comprobante vuelve a quedar pendiente de firma y envío
-            $this->db->table('comprobantes_electronicos')->where('venta_id', $ventaId)->update([
-                'clave_acceso' => $clave, 'ambiente' => $empresa['ambiente'], 'estado' => 'PENDIENTE', 'xml_generado' => $xml, 'xml_firmado' => null, 'xml_autorizado' => null,
-                'numero_autorizacion' => null, 'fecha_autorizacion' => null, 'mensajes' => null, 'intentos' => 0, 'ultimo_envio' => null, 'updated_at' => date('Y-m-d H:i:s'),
-            ]);
-        } else {
-            $this->db->table('comprobantes_electronicos')->insert([
-                'venta_id' => $ventaId, 'clave_acceso' => $clave, 'ambiente' => $empresa['ambiente'],
-                'estado' => 'PENDIENTE', 'xml_generado' => $xml, 'created_at' => $ahora, 'updated_at' => $ahora,
-            ]);
+        // --- Comprobante electrónico (XML sin firmar; la firma y el envío al SRI son asíncronos). La nota de venta no lo genera.
+        $clave = null;
+        if (! $nv) {
+            $clave = ClaveAcceso::generar(
+                new \DateTimeImmutable($ahora), FacturaXml::TIPO, $empresa['ruc'], (int) $empresa['ambiente'],
+                $pe['estab'], $pe['codigo'], $secuencial, (int) $empresa['tipo_emision']
+            );
+            $xml = (new FacturaXml())->generar($empresa, $cab, $cliente, $calculo, $this->pagosSri($pagos), $clave, $pe['estab_dir'], $pe['estab_nombre_comercial']);
+            if ($edicion) { // nueva clave de acceso: el comprobante vuelve a quedar pendiente de firma y envío
+                $this->db->table('comprobantes_electronicos')->where('venta_id', $ventaId)->update([
+                    'clave_acceso' => $clave, 'ambiente' => $empresa['ambiente'], 'estado' => 'PENDIENTE', 'xml_generado' => $xml, 'xml_firmado' => null, 'xml_autorizado' => null,
+                    'numero_autorizacion' => null, 'fecha_autorizacion' => null, 'mensajes' => null, 'intentos' => 0, 'ultimo_envio' => null, 'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+            } else {
+                $this->db->table('comprobantes_electronicos')->insert([
+                    'venta_id' => $ventaId, 'clave_acceso' => $clave, 'ambiente' => $empresa['ambiente'],
+                    'estado' => 'PENDIENTE', 'xml_generado' => $xml, 'created_at' => $ahora, 'updated_at' => $ahora,
+                ]);
+            }
+
         }
 
         return ['id' => $ventaId, 'numero' => $cab['numero'], 'clave_acceso' => $clave, 'importe_total' => $total, 'vuelto' => $vuelto, 'pagos' => $pagosOut, '_comprobantes_conservados' => $conservados]
@@ -527,7 +549,7 @@ class VentaService
      *
      * @return array{empleado_id: ?int, nombre: string}
      */
-    private function resolverVendedor(array $in, array $usuario, array $empresa): array
+    public function resolverVendedor(array $in, array $usuario, array $empresa): array
     {
         $empleado = function (int $id, bool $soloVendedor): ?array {
             $q = $this->db->table('empleados e')->select('e.id, e.nombre')->where(['e.id' => $id, 'e.activo' => 1]);
@@ -550,7 +572,7 @@ class VentaService
             }
             $e = $idIn ? $empleado($idIn, true) : null;
             if (! $e) {
-                throw self::error('Seleccione el empleado vendedor de esta venta (necesario para las comisiones).');
+                throw self::error('Seleccione el empleado vendedor (necesario para las comisiones).');
             }
 
             return ['empleado_id' => (int) $e['id'], 'nombre' => mb_substr($e['nombre'], 0, 150)];

@@ -200,6 +200,18 @@ class CompraService
     }
 
     // ---------------------------------------------------------------- pagos
+    /** Cheque de un pago directo al proveedor (los de un comprobante de egreso los emite Tesorería). */
+    private function girarCheque(array $in, int $provId, float $monto, string $fecha, string $concepto, ?int $estab, array $usuario): int
+    {
+        $beneficiario = trim((string) ($in['beneficiario'] ?? '')) ?: (string) $this->db->table('proveedores')->select('razon_social')->where('id', $provId)->get()->getRow('razon_social');
+
+        return (new ChequeService())->emitir([
+            'cuenta_bancaria_id' => (int) ($in['cuenta_bancaria_id'] ?? 0), 'numero' => (string) ($in['cheque_numero'] ?? ''),
+            'fecha' => (string) (($in['cheque_fecha'] ?? '') ?: date('Y-m-d', strtotime($fecha))), 'beneficiario' => $beneficiario,
+            'monto' => $monto, 'concepto' => $concepto, 'establecimiento_id' => $estab,
+        ], $usuario);
+    }
+
     public function pagar(int $transId, array $in, array $usuario): array
     {
         $monto = round((float) ($in['monto'] ?? 0), 2);
@@ -214,23 +226,30 @@ class CompraService
         if (! strtotime($fecha)) {
             throw self::error('Fecha de pago inválida.');
         }
-        $this->transaccion(function () use ($transId, $monto, $forma, $fecha, $in, $usuario) {
+        $chequeId = null;
+        $this->transaccion(function () use ($transId, $monto, $forma, $fecha, $in, $usuario, &$chequeId) {
             $t = $this->bloquear($transId);
             $saldo = round((float) $t['importe_total'] - (float) $t['pagado'] - (float) $t['retenido'], 2);
-            if ($monto > $saldo + 0.001) {
-                throw self::error(sprintf('El pago ($%.2f) supera el saldo por pagar ($%.2f).', $monto, $saldo));
+            $reservado = ComprobanteBancoService::reservado($transId); // comprometido en egresos pendientes de pago
+            if ($monto > $saldo - $reservado + 0.001) {
+                throw self::error($reservado > 0.004
+                    ? sprintf('El pago ($%.2f) supera el saldo disponible ($%.2f): $%.2f están comprometidos en comprobantes de egreso pendientes.', $monto, $saldo - $reservado, $reservado)
+                    : sprintf('El pago ($%.2f) supera el saldo por pagar ($%.2f).', $monto, $saldo));
             }
             $ahora = date('Y-m-d H:i:s');
+            $chequeId = $forma === ChequeService::FORMA
+                ? $this->girarCheque($in, (int) $t['proveedor_id'], $monto, $fecha, 'Pago del documento ' . ($t['numero'] ?: "#{$transId}"), $t['establecimiento_id'] ? (int) $t['establecimiento_id'] : null, $usuario)
+                : null;
             $this->db->table('pagos_proveedor')->insert([
-                'transaccion_id' => $transId, 'fecha' => date('Y-m-d', strtotime($fecha)), 'monto' => $monto, 'forma_pago_codigo' => $forma,
-                'referencia' => mb_substr(trim((string) ($in['referencia'] ?? '')), 0, 100) ?: null, 'observaciones' => mb_substr(trim((string) ($in['observaciones'] ?? '')), 0, 300) ?: null,
+                'transaccion_id' => $transId, 'cheque_id' => $chequeId, 'fecha' => date('Y-m-d', strtotime($fecha)), 'monto' => $monto, 'forma_pago_codigo' => $forma,
+                'referencia' => $chequeId ? ChequeService::referencia(trim((string) $in['cheque_numero'])) : (mb_substr(trim((string) ($in['referencia'] ?? '')), 0, 100) ?: null), 'observaciones' => mb_substr(trim((string) ($in['observaciones'] ?? '')), 0, 300) ?: null,
                 'usuario_id' => $usuario['id'], 'created_at' => $ahora, 'updated_at' => $ahora,
             ]);
             $this->db->table('transacciones_proveedor')->where('id', $transId)->update(['pagado' => round((float) $t['pagado'] + $monto, 2), 'updated_at' => $ahora]);
             $this->evento($transId, (int) $t['documento_id'], 'PAGO', sprintf('Pago de $%.2f', $monto), $usuario);
         });
 
-        return $this->obtener($transId);
+        return $this->obtener($transId) + ['cheque_id' => $chequeId];
     }
 
     /**
@@ -267,15 +286,21 @@ class CompraService
             $restante = $monto;
             $aplicados = [];
             $ahora = date('Y-m-d H:i:s');
+            $chequeId = $forma === ChequeService::FORMA
+                ? $this->girarCheque($in, $provId, $monto, $fecha, 'Pago de cuentas por pagar', \App\Libraries\Auth::alcance($usuario), $usuario)
+                : null;
             foreach ($filas as $t) {
                 if ($restante <= 0.004) {
                     break;
                 }
-                $saldo = round((float) $t['importe_total'] - (float) $t['pagado'] - (float) $t['retenido'], 2);
+                $saldo = round((float) $t['importe_total'] - (float) $t['pagado'] - (float) $t['retenido'] - ComprobanteBancoService::reservado((int) $t['id']), 2);
+                if ($saldo <= 0.004) {
+                    continue; // todo su saldo está comprometido en egresos pendientes
+                }
                 $x = round(min($saldo, $restante), 2);
                 $this->db->table('pagos_proveedor')->insert([
-                    'transaccion_id' => $t['id'], 'fecha' => date('Y-m-d', strtotime($fecha)), 'monto' => $x, 'forma_pago_codigo' => $forma,
-                    'referencia' => mb_substr(trim((string) ($in['referencia'] ?? '')), 0, 100) ?: null, 'observaciones' => mb_substr(trim((string) ($in['observaciones'] ?? '')), 0, 300) ?: null,
+                    'transaccion_id' => $t['id'], 'cheque_id' => $chequeId, 'fecha' => date('Y-m-d', strtotime($fecha)), 'monto' => $x, 'forma_pago_codigo' => $forma,
+                    'referencia' => $chequeId ? ChequeService::referencia(trim((string) $in['cheque_numero'])) : (mb_substr(trim((string) ($in['referencia'] ?? '')), 0, 100) ?: null), 'observaciones' => mb_substr(trim((string) ($in['observaciones'] ?? '')), 0, 300) ?: null,
                     'usuario_id' => $usuario['id'], 'created_at' => $ahora, 'updated_at' => $ahora,
                 ]);
                 $this->db->table('transacciones_proveedor')->where('id', $t['id'])->update(['pagado' => round((float) $t['pagado'] + $x, 2), 'updated_at' => $ahora]);
@@ -287,26 +312,47 @@ class CompraService
                 throw self::error(sprintf('El pago ($%.2f) supera lo que se debe al proveedor ($%.2f).', $monto, $monto - $restante));
             }
 
-            return ['aplicados' => $aplicados, 'monto' => $monto];
+            return ['aplicados' => $aplicados, 'monto' => $monto, 'cheque_id' => $chequeId];
         });
     }
 
     public function anularPago(int $pagoId, array $usuario): array
     {
-        $transId = (int) ($this->db->table('pagos_proveedor')->select('transaccion_id')->where('id', $pagoId)->get()->getRowArray()['transaccion_id'] ?? 0);
-        if (! $transId) {
+        $pago = $this->db->table('pagos_proveedor')->select('transaccion_id, comprobante_id, cheque_id')->where('id', $pagoId)->get()->getRowArray();
+        if (! $pago) {
             throw self::error('Pago no encontrado.', 404);
         }
-        $this->transaccion(function () use ($pagoId, $transId, $usuario) {
-            $t = $this->bloquear($transId);
-            $p = $this->db->query('SELECT * FROM pagos_proveedor WHERE id = ? FOR UPDATE', [$pagoId])->getRowArray();
-            if ($p['estado'] !== 'REGISTRADO') {
-                throw self::error('El pago ya está anulado.', 409);
+        if ($pago['comprobante_id']) { // se anula desde el egreso: si ya está pagado exige el código de baja
+            $numero = $this->db->table('comprobantes_banco')->select('numero')->where('id', $pago['comprobante_id'])->get()->getRow('numero');
+            throw self::error("Este pago pertenece al comprobante de egreso {$numero}: debe anularse desde Tesorería.", 409);
+        }
+        $transId = (int) $pago['transaccion_id'];
+        $this->transaccion(function () use ($pagoId, $pago, $usuario) {
+            // un cheque es indivisible: al anular uno de sus pagos se anulan todos y el cheque
+            $ids = [$pagoId];
+            if ($pago['cheque_id']) {
+                $filas = $this->db->query("SELECT p.id, t.establecimiento_id FROM pagos_proveedor p JOIN transacciones_proveedor t ON t.id = p.transaccion_id WHERE p.cheque_id = ? AND p.estado = 'REGISTRADO'", [$pago['cheque_id']])->getResultArray();
+                $alcance = \App\Libraries\Auth::alcance($usuario);
+                if ($alcance !== null && array_filter($filas, fn ($f) => (int) $f['establecimiento_id'] !== $alcance)) {
+                    throw self::error('El cheque de este pago cubre cuentas de otras agencias: debe anularlo administración.', 403);
+                }
+                $ids = array_values(array_unique(array_merge($ids, array_map('intval', array_column($filas, 'id')))));
             }
             $ahora = date('Y-m-d H:i:s');
-            $this->db->table('pagos_proveedor')->where('id', $pagoId)->update(['estado' => 'ANULADO', 'updated_at' => $ahora]);
-            $this->db->table('transacciones_proveedor')->where('id', $transId)->update(['pagado' => max(0, round((float) $t['pagado'] - (float) $p['monto'], 2)), 'updated_at' => $ahora]);
-            $this->evento($transId, (int) $t['documento_id'], 'PAGO_ANULADO', sprintf('Pago de $%.2f anulado', $p['monto']), $usuario);
+            foreach ($ids as $id) {
+                $fila = $this->db->table('pagos_proveedor')->select('transaccion_id')->where('id', $id)->get()->getRowArray();
+                $t = $this->bloquear((int) $fila['transaccion_id']);
+                $p = $this->db->query('SELECT * FROM pagos_proveedor WHERE id = ? FOR UPDATE', [$id])->getRowArray();
+                if ($p['estado'] !== 'REGISTRADO') {
+                    throw self::error('El pago ya está anulado.', 409);
+                }
+                $this->db->table('pagos_proveedor')->where('id', $id)->update(['estado' => 'ANULADO', 'updated_at' => $ahora]);
+                $this->db->table('transacciones_proveedor')->where('id', $t['id'])->update(['pagado' => max(0, round((float) $t['pagado'] - (float) $p['monto'], 2)), 'updated_at' => $ahora]);
+                $this->evento((int) $t['id'], (int) $t['documento_id'], 'PAGO_ANULADO', sprintf('Pago de $%.2f anulado', $p['monto']), $usuario);
+            }
+            if ($pago['cheque_id']) {
+                (new ChequeService())->anular(['id' => $pago['cheque_id']]);
+            }
         });
 
         return $this->obtener($transId);

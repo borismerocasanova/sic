@@ -69,10 +69,13 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->get('caja/ingresos', 'CajaController::ingresos');
             $routes->get('ventas/reportes/descuentos', 'ReportesVentasController::descuentos');
             $routes->get('ventas/reportes/anulaciones', 'ReportesVentasController::anulaciones');
+            $routes->get('ventas/reportes/anulaciones/(:num)', 'ReportesVentasController::anulacionDetalle/$1');
             $routes->get('ventas/reportes/productos', 'ReportesVentasController::productos');
             $routes->get('reportes/cuentas-por-pagar', 'ReportesComprasController::cuentasPorPagar');
             $routes->get('reportes/estado-cuenta/(:num)', 'ReportesComprasController::estadoCuenta/$1');
             $routes->get('reportes/compras-gastos', 'ReportesComprasController::resumen');
+            $routes->get('ats', 'AtsController::index');
+            $routes->get('ats/xml', 'AtsController::xml');
             $routes->get('proveedores', 'ProveedoresController::index');
             $routes->get('contabilidad/reportes/diario', 'ContabilidadController::diario');
             $routes->get('contabilidad/reportes/mayor', 'ContabilidadController::mayor');
@@ -199,6 +202,31 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
         });
 
         $routes->get('empresa', 'EmpresaController::show');
+        // Control de entrega de ventas y agenda de instalaciones (gerencia solo consulta)
+        $routes->group('', ['filter' => 'role:admin,supervisor,cajero,gerencia'], static function (RouteCollection $routes): void {
+            $routes->get('entregas', 'EntregasController::index');
+            $routes->get('entregas/(:num)', 'EntregasController::show/$1');
+            $routes->get('instalaciones', 'InstalacionesController::agenda');
+            $routes->get('instalaciones/disponibilidad', 'InstalacionesController::disponibilidad');
+            $routes->get('instaladores', 'InstalacionesController::instaladores');
+        });
+        $routes->group('', ['filter' => 'role:admin,supervisor,cajero'], static function (RouteCollection $routes): void {
+            $routes->put('entregas/(:num)', 'EntregasController::guardar/$1');
+            $routes->post('entregas/(:num)/instalacion', 'EntregasController::agendar/$1');
+            $routes->post('instalaciones/(:num)/cerrar', 'EntregasController::cerrarInstalacion/$1');
+        });
+        $routes->group('', ['filter' => 'role:admin,supervisor'], static function (RouteCollection $routes): void {
+            // la ficha trae datos legales y bancarios: solo administración y supervisión
+            $routes->get('instaladores/(:num)', 'InstalacionesController::instalador/$1');
+            $routes->post('instaladores', 'InstalacionesController::crear');
+            $routes->put('instaladores/(:num)', 'InstalacionesController::actualizar/$1');
+            $routes->put('instaladores/(:num)/horario', 'InstalacionesController::horario/$1');
+            $routes->post('instaladores/(:num)/ausencias', 'InstalacionesController::crearAusencia/$1');
+            $routes->delete('instaladores/(:num)/ausencias/(:num)', 'InstalacionesController::quitarAusencia/$1/$2');
+        });
+        // Impresión de sobres: remitente predeterminado
+        $routes->get('sobres/remitente', 'SobresController::remitente');
+        $routes->put('sobres/remitente', 'SobresController::guardar', ['filter' => 'role:admin,supervisor']);
 
         // Solo administración / supervisión
         $routes->group('', ['filter' => 'role:admin,supervisor'], static function (RouteCollection $routes): void {
@@ -207,6 +235,9 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->post('transferencias/(:num)/enviar', 'TransferenciasController::enviar/$1');
             $routes->post('transferencias/(:num)/atender', 'TransferenciasController::atender/$1');
             $routes->post('transferencias/(:num)/anular', 'TransferenciasController::anular/$1');
+            $routes->get('productos/importar/plantilla', 'ProductosImportController::plantilla');
+            $routes->get('productos/importar/guia', 'ProductosImportController::guia');
+            $routes->post('productos/importar', 'ProductosImportController::importar');
             $routes->post('productos', 'ProductosController::create');
             $routes->get('categorias', 'GruposProductoController::index');
             $routes->post('categorias', 'GruposProductoController::create');
@@ -224,6 +255,11 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
             $routes->post('cobros/(:num)/anular', 'CreditoController::anularCobro/$1');
             $routes->post('productos/(:num)/imagen', 'ProductosController::subirImagen/$1');
             $routes->delete('productos/(:num)/imagen', 'ProductosController::quitarImagen/$1');
+            // Cheques girados
+            $routes->get('cheques', 'ChequesController::index');
+            $routes->get('cheques/cuentas', 'ChequesController::cuentas');
+            $routes->post('cheques/impresos', 'ChequesController::impresos');
+            $routes->put('cheques/formato/(:num)', 'ChequesController::formato/$1');
             // Compras y gastos (facturas de proveedores)
             $routes->get('proveedores/consulta', 'ProveedoresController::consultar');
             $routes->post('proveedores', 'ProveedoresController::create');
@@ -262,6 +298,22 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\V1'], static funct
         // Contabilidad (administración y supervisión; el supervisor local queda fuera en el controlador)
         $routes->group('contabilidad', ['filter' => 'role:admin,supervisor'], static function (RouteCollection $routes): void {
             $routes->get('panel', 'ContabilidadController::panel');
+            $routes->get('comprobantes', 'ComprobantesBancoController::index');
+            $routes->get('comprobantes/catalogo', 'ComprobantesBancoController::catalogo');
+            $routes->get('comprobantes/pendientes/(:num)', 'ComprobantesBancoController::pendientes/$1');
+            $routes->post('comprobantes', 'ComprobantesBancoController::create');
+            $routes->get('comprobantes/(:num)', 'ComprobantesBancoController::show/$1');
+            $routes->post('comprobantes/(:num)/anular', 'ComprobantesBancoController::anular/$1');
+            $routes->post('comprobantes/(:num)/pagar', 'ComprobantesBancoController::pagar/$1');
+            $routes->post('comprobantes/(:num)/codigo-baja', 'ComprobantesBancoController::codigoBaja/$1');
+            $routes->get('lotes', 'LotesPagoController::index');
+            $routes->post('lotes', 'LotesPagoController::create');
+            $routes->get('lotes/(:num)', 'LotesPagoController::show/$1');
+            $routes->get('lotes/(:num)/csv', 'LotesPagoController::csv/$1');
+            $routes->post('lotes/(:num)/agregar', 'LotesPagoController::agregar/$1');
+            $routes->post('lotes/(:num)/quitar/(:num)', 'LotesPagoController::quitar/$1/$2');
+            $routes->post('lotes/(:num)/pagar', 'LotesPagoController::pagar/$1');
+            $routes->post('lotes/(:num)/descartar', 'LotesPagoController::descartar/$1');
             $routes->post('contabilizar', 'ContabilidadController::contabilizar');
             $routes->get('cuentas', 'ContabilidadController::cuentas');
             $routes->post('cuentas', 'ContabilidadController::guardarCuenta');

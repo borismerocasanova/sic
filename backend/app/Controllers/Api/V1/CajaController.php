@@ -43,10 +43,17 @@ class CajaController extends BaseApi
         }
         $ahora = date('Y-m-d H:i:s');
         $db    = db_connect();
-        $db->table('sesiones_caja')->insert([
-            'usuario_id' => $u['id'], 'punto_emision_id' => $punto['id'], 'estado' => 'ABIERTA',
-            'fecha_apertura' => $ahora, 'monto_apertura' => $d['monto_apertura'], 'created_at' => $ahora, 'updated_at' => $ahora,
-        ]);
+        try {
+            $db->table('sesiones_caja')->insert([
+                'usuario_id' => $u['id'], 'punto_emision_id' => $punto['id'], 'estado' => 'ABIERTA',
+                'fecha_apertura' => $ahora, 'monto_apertura' => $d['monto_apertura'], 'created_at' => $ahora, 'updated_at' => $ahora,
+            ]);
+        } catch (\CodeIgniter\Database\Exceptions\DatabaseException $e) { // índice único: otra solicitud abrió la caja en el mismo instante
+            if ((int) $e->getCode() === 1062) {
+                return $this->respond(['mensaje' => 'Ya tiene una caja abierta.'], 409);
+            }
+            throw $e;
+        }
 
         return $this->respondCreated(['sesion' => $this->publico($this->resumen($this->abierta()))]);
     }
@@ -420,7 +427,7 @@ class CajaController extends BaseApi
         }
         unset($pf);
         $t = $db->query(
-            "SELECT COUNT(*) AS n, COALESCE(SUM(importe_total),0) AS total FROM ventas WHERE sesion_caja_id = ? AND estado = 'EMITIDA'",
+            "SELECT COUNT(*) AS n, COALESCE(SUM(importe_total),0) AS total, COALESCE(SUM(tipo_comprobante = 'NV'),0) AS n_nv, COALESCE(SUM(CASE WHEN tipo_comprobante = 'NV' THEN importe_total ELSE 0 END),0) AS total_nv FROM ventas WHERE sesion_caja_id = ? AND estado = 'EMITIDA'",
             [$s['id']]
         )->getRowArray();
         $efectivo = array_sum(array_map(fn ($f) => $f['es_efectivo'] ? (float) $f['total'] : 0, $porForma));
@@ -439,7 +446,7 @@ class CajaController extends BaseApi
 
         // array_merge: las columnas de cierre de la sesión (efectivo_esperado = NULL mientras está abierta) no deben pisar el cálculo
         return array_merge($s, $ag, [
-            'num_ventas' => (int) $t['n'], 'total_ventas' => (float) $t['total'],
+            'num_ventas' => (int) $t['n'], 'total_ventas' => (float) $t['total'], 'num_notas_venta' => (int) $t['n_nv'], 'total_notas_venta' => round((float) $t['total_nv'], 2), // incluidas en las ventas
             'por_forma_pago' => $porForma, 'planes_abonos' => round((float) $pl['ab'], 2), 'planes_devoluciones' => round((float) $pl['dev'], 2), 'num_abonos' => (int) $pl['n'], 'efectivo_devuelto' => $devuelto, 'vuelto_ventas' => $vuelto, 'vales_salida' => $valesSalida, 'vales_ingreso' => $valesIngreso, 'efectivo_esperado' => round((float) $s['monto_apertura'] + $efectivo, 2),
         ]);
     }

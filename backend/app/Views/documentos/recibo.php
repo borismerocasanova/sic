@@ -1,11 +1,12 @@
 <?php
-/** Recibo tipo ticket (80 mm) de una factura. */
+/** Recibo tipo ticket (80 mm) de una factura o de una nota de venta (documento interno, sin SRI ni IVA discriminado). */
+$esNota = ($venta['tipo_comprobante'] ?? '') === 'NV';
 $m = static fn ($v) => number_format((float) $v, 2, '.', ',');
 $q = static fn ($v) => rtrim(rtrim(number_format((float) $v, 4, '.', ''), '0'), '.');
 $fecha = date('d/m/Y H:i', strtotime($venta['fecha_emision']));
 $nombre = $est['nombre_comercial'] ?? '' ?: $empresa['razon_social'];
 ?><!doctype html>
-<html lang="es"><head><meta charset="utf-8"><title>Recibo <?= esc($venta['numero']) ?></title>
+<html lang="es"><head><meta charset="utf-8"><title><?= $esNota ? 'Nota de venta' : 'Recibo' ?> <?= esc($venta['numero']) ?></title>
 <style>
   @page { size: 80mm auto; margin: 3mm; }
   * { box-sizing: border-box; }
@@ -31,7 +32,7 @@ $nombre = $est['nombre_comercial'] ?? '' ?: $empresa['razon_social'];
   <div>Obligado a llevar contabilidad: <?= $empresa['obligado_contabilidad'] ? 'SI' : 'NO' ?></div>
 </div>
 <hr>
-<div class="c b big">FACTURA</div>
+<div class="c b big"><?= $esNota ? 'NOTA DE VENTA' : 'FACTURA' ?></div>
 <div class="c b"><?= esc($venta['numero']) ?></div>
 <div>Fecha: <?= esc($fecha) ?></div>
 <div>Cliente: <?= esc($cliente['razon_social']) ?></div>
@@ -48,9 +49,9 @@ $nombre = $est['nombre_comercial'] ?? '' ?: $empresa['razon_social'];
 </table>
 <hr>
 <table>
-  <?php foreach ($totales['subtotales'] as [$etq, $val]): ?><tr><td><?= esc($etq) ?></td><td class="r"><?= $m($val) ?></td></tr><?php endforeach; ?>
+  <?php if (! $esNota): foreach ($totales['subtotales'] as [$etq, $val]): ?><tr><td><?= esc($etq) ?></td><td class="r"><?= $m($val) ?></td></tr><?php endforeach; endif; ?>
   <?php if ($totales['descuento'] > 0): ?><tr><td>DESCUENTO</td><td class="r"><?= $m($totales['descuento']) ?></td></tr><?php endif; ?>
-  <?php foreach ($totales['ivas'] as [$etq, $val]): ?><tr><td><?= esc($etq) ?></td><td class="r"><?= $m($val) ?></td></tr><?php endforeach; ?>
+  <?php if (! $esNota): foreach ($totales['ivas'] as [$etq, $val]): ?><tr><td><?= esc($etq) ?></td><td class="r"><?= $m($val) ?></td></tr><?php endforeach; endif; ?>
   <tr class="b big"><td>TOTAL</td><td class="r">$ <?= $m($totales['total']) ?></td></tr>
 </table>
 <hr>
@@ -59,15 +60,18 @@ $nombre = $est['nombre_comercial'] ?? '' ?: $empresa['razon_social'];
   <?php if ((float) $venta['vuelto'] > 0): ?><tr class="b"><td>Recibido <?= $m($venta['pagado']) ?> · Vuelto</td><td class="r"><?= $m($venta['vuelto']) ?></td></tr><?php endif; ?>
 </table>
 <hr>
+<?php if ($esNota): ?><div class="sello">DOCUMENTO SIN VALOR TRIBUTARIO<br>NO ES FACTURA</div>
+<?php else: ?>
 <?php if (! $autorizado): ?><div class="sello">PENDIENTE DE AUTORIZACIÓN SRI</div><?php endif; ?>
 <div class="b">Ambiente: <?= esc($ambiente) ?> · Emisión: NORMAL</div>
 <?php if ($autorizado && ! empty($ce['numero_autorizacion'])): ?><div class="b">Autorización:</div><div class="clave"><?= esc($ce['numero_autorizacion']) ?></div><?php endif; ?>
-<?php if (! empty($ce['clave_acceso'])): ?>
+<?php endif; ?>
+<?php if (! $esNota && ! empty($ce['clave_acceso'])): ?>
   <div class="b" style="margin-top: 3px;">Clave de acceso:</div>
   <?php if (! empty($barcode)): ?><img src="<?= $barcode ?>" style="width: 100%; height: 34px;" alt="Código de barras"><?php endif; ?>
   <div class="clave"><?= esc($ce['clave_acceso']) ?></div>
 <?php endif; ?>
 <hr>
-<div class="c">¡Gracias por su compra!<br>Conserve este recibo. La factura electrónica puede consultarse en el portal del SRI.</div>
+<div class="c">¡Gracias por su compra!<br><?= $esNota ? 'Conserve este recibo como constancia de su compra.' : 'Conserve este recibo. La factura electrónica puede consultarse en el portal del SRI.' ?></div>
 <br>
 </body></html>

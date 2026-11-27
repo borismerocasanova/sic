@@ -43,7 +43,15 @@ class Caja
         if ($s) { // cambió su punto de emisión: se cierra la sesión anterior sin arqueo
             $db->table('sesiones_caja')->where('id', $s['id'])->update(['estado' => 'CERRADA', 'fecha_cierre' => $ahora, 'updated_at' => $ahora]);
         }
-        $db->table('sesiones_caja')->insert(['usuario_id' => $u['id'], 'punto_emision_id' => $asignado, 'estado' => 'ABIERTA', 'fecha_apertura' => $ahora, 'monto_apertura' => 0, 'created_at' => $ahora, 'updated_at' => $ahora]);
+        try {
+            $db->table('sesiones_caja')->insert(['usuario_id' => $u['id'], 'punto_emision_id' => $asignado, 'estado' => 'ABIERTA', 'fecha_apertura' => $ahora, 'monto_apertura' => 0, 'created_at' => $ahora, 'updated_at' => $ahora]);
+        } catch (\CodeIgniter\Database\Exceptions\DatabaseException $e) { // otra solicitud simultánea la abrió primero: se usa esa
+            if ((int) $e->getCode() !== 1062) {
+                throw $e;
+            }
+
+            return $db->table('sesiones_caja')->where(['usuario_id' => $u['id'], 'estado' => 'ABIERTA'])->get()->getRowArray();
+        }
 
         return $db->table('sesiones_caja')->where('id', $db->insertID())->get()->getRowArray();
     }

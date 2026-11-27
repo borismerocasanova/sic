@@ -98,7 +98,7 @@ Sincronización incremental:
 
 `GET /sync/facturas/{clave_acceso o número 001-001-000000001}` → una factura con su XML (`?xml=0` para omitirlo).
 
-`GET /sync/facturas` incluye además `establecimiento`, `punto_emision`, `secuencial`, `vendedor`, `observaciones`, `orden_compra`; en cada pago `credito` y `plazo`; y en cada línea `costo` (costo actual del producto).
+`GET /sync/facturas` (y `/sync/facturas/{clave|número}`) trae `plan_acumulativo`: el código del plan (`PA-000001`) si la factura se emitió desde un plan acumulativo, o `null` si no. Incluye además `establecimiento`, `punto_emision`, `secuencial`, `vendedor`, `observaciones`, `orden_compra`; en cada pago `credito` y `plazo`; y en cada línea `costo` (costo actual del producto).
 
 Archivos de una factura autorizada (mismo `X-API-Key`, permiso de lectura):
 - `GET /sync/facturas/{clave_acceso o número}/xml` → descarga el XML autorizado (`{clave}.xml`).
@@ -128,10 +128,22 @@ Todas las sincronizaciones con datos de operaciones traen los ids de quien las r
 | `/sync/facturas` | usuario que emitió la factura | vendedor de la factura |
 | `/sync/notas-credito` | usuario que emitió la nota | vendedor de la factura modificada |
 | `/sync/cobros-credito` (y `cobros_credito` dentro de los cierres) | usuario que registró el pago | vendedor de la factura que se paga (`null` en cuentas migradas) |
-| `/sync/planes` | usuario que abrió el plan | no existe a nivel de plan; vea cada factura en `facturas` |
+| `/sync/planes` | usuario que abrió el plan | vendedor que concretó el plan (`id` del empleado, `null` si se registró solo con un nombre); el nombre va en `vendedor` |
 | `/sync/planes` → `abonos` | usuario que registró el abono o la devolución | — |
 | `/sync/planes` → `facturas` | usuario que emitió la factura | vendedor de la factura |
 | `/sync/cierres-caja` | cajero dueño de la caja (también en `usuario.id`) | — |
+
+### Establecimiento (sucursal) de cada operación
+
+Facturas, pagos, notas de crédito, abonos y cobros traen además `establecimiento_id`: el `id` del establecimiento (agencia o sucursal) donde se realizó (los códigos y nombres están en `GET /sync/catalogos` → `establecimientos`).
+
+- `/sync/facturas`: en la factura y en cada elemento de `pagos` (la agencia de la factura).
+- `/sync/notas-credito`: agencia de la caja donde se emitió; si no hubo caja, la de la factura modificada.
+- `/sync/cobros-credito` (y `cobros_credito` dentro de los cierres): agencia de la caja que recibió el pago; si no hubo caja, la de la factura.
+- `/sync/planes`: en el plan (agencia donde se abrió) y en cada abono (`establecimiento_id` y `establecimiento` con el código; agencia de la caja que lo recibió) y en cada factura del plan.
+- `/sync/cierres-caja`: agencia de la caja cerrada.
+
+La agencia del abono y del pago de crédito se guarda en el propio movimiento: un plan abierto en una agencia puede abonarse en otra, y cada abono trae la agencia donde realmente se recibió (el plan conserva la agencia donde se abrió).
 
 El `vendedor_id` es el `id` del empleado vendedor de la factura. Puede ser `null` cuando la venta se hizo con el nombre del usuario o un nombre libre (modo «usuario» de la empresa) sin un empleado vinculado: en ese caso use `usuario_id` y el campo `vendedor` (nombre) de la factura.
 
@@ -228,3 +240,12 @@ Requieren una llave con permiso **ESCRITURA**. Son idempotentes: se pueden repet
 - La clave de idempotencia es `referencia` (por defecto el número de factura) por cliente. Si la factura ya existe en SIC con su cuenta por cobrar, se rechaza.
 - Si SIC ya registró cobros sobre una cuenta migrada, una nueva carga **no la modifica** (`sin_cambios`): desde ese momento SIC es la fuente de verdad.
 - Respuesta: `{"simulacion": false, "resumen": {"creado": 1, "actualizado": 0, "sin_cambios": 0, "error": 0}, "resultados": [{"indice": 0, "referencia": "...", "resultado": "creado"}]}`.
+
+## Notas de venta
+
+La **nota de venta** es un documento interno con su propia opción, formulario y numeración (`NV-001-001-000000001`), que se activa en Configuración › Módulos del sistema: no es una factura, no genera comprobante electrónico ni va al SRI. En contabilidad acredita una cuenta de ingresos independiente (4.1.03, parámetro `ventas_notas`).
+
+- `/sync/facturas` y `/sync/notas-credito` **no** las incluyen: solo traen facturas autorizadas por el SRI. Tampoco entran al ATS.
+- `/sync/cierres-caja` y las cajas del sistema sí las suman en `num_ventas` y `total_ventas` (es dinero que entró a la caja). Para conciliar contra las facturas recibidas, restar `num_notas_venta` y `total_notas_venta` (campos nuevos del cierre, ya incluidos en los anteriores).
+- `/sync/cobros-credito`: cada pago trae `documento_tipo` (`FACTURA` o `NOTA_VENTA`); los de una nota de venta a crédito no corresponden a ninguna factura de `/sync/facturas`.
+

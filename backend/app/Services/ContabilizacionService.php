@@ -8,6 +8,10 @@ use CodeIgniter\Database\BaseConnection;
  * Asientos automáticos. Revisa los documentos del sistema (ventas, notas de crédito, cobros, compras, pagos a proveedores,
  * retenciones, abonos de planes y vales de caja) y genera —o corrige— su asiento contable. Es idempotente:
  * un documento ya contabilizado y sin cambios no se toca; uno anulado o editado se reversa y, si sigue vigente, se vuelve a contabilizar.
+ *
+ * Las ventas NO generan un asiento por factura: se contabilizan en un solo asiento por caja y día (origen `CAJA:AAAA-MM-DD`,
+ * origen_id = sesión de caja) cuando la caja se cierra o el día ya terminó. Las facturas que ya tenían su propio asiento (origen
+ * `VENTA`, de antes de este cambio) lo conservan y quedan fuera del asiento del día.
  */
 class ContabilizacionService
 {
@@ -22,9 +26,13 @@ class ContabilizacionService
         'NOTA_CRED' => ['notas_credito', 'DATE(t.fecha_emision)', "t.estado = 'EMITIDA'", "CONCAT(t.importe_total, '|', t.total_iva)"],
         'COBRO'     => ['cobros_cliente', 't.fecha', "t.estado = 'REGISTRADO' AND t.tipo IN ('COBRO','RETENCION')", "CONCAT(t.monto, '|', COALESCE(t.ret_renta,0), '|', COALESCE(t.ret_iva,0))"],
         'COMPRA'    => ['transacciones_proveedor', 't.fecha', "t.estado = 'REGISTRADA'", "CONCAT(t.importe_total, '|', t.total_iva, '|', COALESCE(t.categoria_gasto_id,0))"],
-        'PAGO_PROV' => ['pagos_proveedor', 't.fecha', "t.estado = 'REGISTRADO'", "CONCAT(t.monto, '|', t.forma_pago_codigo)"],
+        'PAGO_PROV' => ['pagos_proveedor', 't.fecha', "t.estado = 'REGISTRADO' AND t.comprobante_id IS NULL", "CONCAT(t.monto, '|', t.forma_pago_codigo)"], // los pagos de un comprobante de egreso van en su asiento
         'RETENCION' => ['retenciones', 'DATE(t.fecha_emision)', "t.estado = 'EMITIDA'", "CONCAT(t.total_retenido)"],
         'PLAN'      => ['plan_movimientos', 'DATE(t.fecha)', "t.estado = 'REGISTRADO'", "CONCAT(t.monto, '|', t.forma_pago_codigo, '|', t.tipo)"],
+        // ingresos y notas al registrarse; egresos al pagarse (los de un lote van en el asiento del lote)
+        'BANCO'     => ['comprobantes_banco', 'COALESCE(t.fecha_pago, t.fecha)', "(t.estado = 'REGISTRADO' OR (t.estado = 'PAGADO' AND t.lote_id IS NULL))", "CONCAT(t.total, '|', COALESCE(t.cuenta_bancaria_id, 0), '|', t.fecha)"],
+        'LOTE'      => ['lotes_pago', 't.fecha', "t.estado = 'PAGADO' AND EXISTS (SELECT 1 FROM comprobantes_banco c WHERE c.lote_id = t.id AND c.estado = 'PAGADO')",
+            "CONCAT(COALESCE(t.fecha, ''), '|', (SELECT COUNT(*) FROM comprobantes_banco c WHERE c.lote_id = t.id AND c.estado = 'PAGADO'), '|', (SELECT COALESCE(SUM(c.total), 0) FROM comprobantes_banco c WHERE c.lote_id = t.id AND c.estado = 'PAGADO'))"],
         'VALE'      => ['vales_caja', 'DATE(t.created_at)', "t.estado = 'REGISTRADO'", "CONCAT(t.monto, '|', t.tipo)"],
     ];
 
@@ -94,6 +102,8 @@ class ContabilizacionService
             'RETENCION' => $this->retencion($id),
             'PLAN'      => $this->plan($id),
             'VALE'      => $this->vale($id),
+            'BANCO'     => $this->banco($id),
+            'LOTE'      => $this->lote($id),
         };
     }
 
@@ -125,7 +135,7 @@ class ContabilizacionService
         }
         $iva = (float) $v['total_iva'];
         $lineas = array_merge($deb, [
-            ['cuenta_id' => $this->cuenta('ventas'), 'debe' => 0, 'haber' => self::r2($total - $iva), 'detalle' => "Venta {$v['numero']}"],
+            ['cuenta_id' => $this->cuenta($v['tipo_comprobante'] === 'NV' ? 'ventas_notas' : 'ventas'), 'debe' => 0, 'haber' => self::r2($total - $iva), 'detalle' => "Venta {$v['numero']}"],
             ['cuenta_id' => $this->cuenta('iva_ventas'), 'debe' => 0, 'haber' => $iva, 'detalle' => 'IVA en ventas'],
         ]);
         $costo = (float) $this->db->query("SELECT COALESCE(SUM(d.cantidad * p.costo), 0) c FROM venta_detalles d JOIN productos p ON p.id = d.producto_id WHERE d.venta_id = ? AND p.tipo = 'BIEN' AND p.controla_stock = 1", [$id])->getRow('c');
@@ -159,7 +169,7 @@ class ContabilizacionService
 
     private function cobro(int $id): array
     {
-        $c = $this->db->table('cobros_cliente c')->select("c.*, COALESCE(v.numero, cp.numero_documento) AS factura, pe.establecimiento_id AS estab", false)
+        $c = $this->db->table('cobros_cliente c')->select("c.*, COALESCE(v.numero, cp.numero_documento) AS factura, COALESCE(c.establecimiento_id, pe.establecimiento_id) AS estab", false)
             ->join('cuentas_por_cobrar cp', 'cp.id = c.cuenta_id')->join('ventas v', 'v.id = cp.venta_id', 'left')->join('puntos_emision pe', 'pe.id = v.punto_emision_id', 'left')->where('c.id', $id)->get()->getRowArray();
         $monto = (float) $c['monto'];
         if ($c['tipo'] === 'RETENCION') {
@@ -196,13 +206,73 @@ class ContabilizacionService
         return ['fecha' => $t['fecha'], 'concepto' => ($t['tipo'] === 'COMPRA' ? 'Compra' : 'Gasto') . " {$t['numero']} · {$t['proveedor']}", 'estab' => $t['establecimiento_id'] ? (int) $t['establecimiento_id'] : null, 'lineas' => $lineas];
     }
 
+    /** Cuenta contable del banco (o de la caja, en egresos en efectivo) de un comprobante. */
+    private function cuentaBancoDe(array $c): int
+    {
+        if ($c['cuenta_bancaria_id']) {
+            return (int) ($this->db->table('cuentas_bancarias')->select('cuenta_contable_id')->where('id', $c['cuenta_bancaria_id'])->get()->getRow('cuenta_contable_id') ?? 0) ?: $this->cuenta('bancos');
+        }
+
+        return $this->cuentaForma((string) $c['forma_pago_codigo']); // egreso en efectivo: sale de la caja
+    }
+
+    /** Renglones del comprobante contra la cuenta del banco: debe (si el dinero sale) o haber (si entra). */
+    private function lineasBanco(array $c, bool $salida): array
+    {
+        $lineas = [];
+        foreach ($this->db->table('comprobante_banco_lineas l')->select('l.*, t.numero AS cxp')->join('transacciones_proveedor t', 't.id = l.transaccion_id', 'left')->where('l.comprobante_id', $c['id'])->orderBy('l.id')->get()->getResultArray() as $l) {
+            $cuenta = $l['transaccion_id'] ? $this->cuenta('proveedores') : (int) $l['cuenta_contable_id'];
+            $detalle = $l['transaccion_id'] ? 'Documento ' . ($l['cxp'] ?: '#' . $l['transaccion_id']) : ($l['detalle'] ?: $c['concepto']);
+            $lineas[] = ['cuenta_id' => $cuenta, 'debe' => $salida ? (float) $l['monto'] : 0, 'haber' => $salida ? 0 : (float) $l['monto'], 'detalle' => $detalle];
+        }
+
+        return $lineas;
+    }
+
+    /** Comprobantes de egreso, ingreso y notas bancarias: una cuenta (banco o caja) contra los renglones del comprobante. */
+    private function banco(int $id): array
+    {
+        $c = $this->db->table('comprobantes_banco')->where('id', $id)->get()->getRowArray();
+        $nombres = ['EGRESO' => 'Comprobante de egreso', 'INGRESO' => 'Comprobante de ingreso', 'NOTA_CREDITO' => 'Nota de crédito bancaria', 'NOTA_DEBITO' => 'Nota de débito bancaria'];
+        $salida = in_array($c['tipo'], ['EGRESO', 'NOTA_DEBITO'], true); // el dinero sale de la cuenta del banco o caja
+        $lineas = $this->lineasBanco($c, $salida);
+        $lineas[] = ['cuenta_id' => $this->cuentaBancoDe($c), 'debe' => $salida ? 0 : (float) $c['total'], 'haber' => $salida ? (float) $c['total'] : 0, 'detalle' => $c['referencia'] ? "{$c['numero']} · {$c['referencia']}" : $c['numero']];
+        $quien = trim((string) $c['beneficiario']);
+
+        return ['fecha' => $c['fecha_pago'] ?: $c['fecha'], 'concepto' => "{$nombres[$c['tipo']]} {$c['numero']} · " . ($quien !== '' ? "$quien · " : '') . $c['concepto'], 'estab' => null, 'lineas' => $lineas];
+    }
+
+    /** Pago grupal: los renglones de todos sus egresos pagados contra el banco. Las transferencias salen en un solo débito; cada cheque, en el suyo (así aparece en el extracto). */
+    private function lote(int $id): array
+    {
+        $l = $this->db->table('lotes_pago')->where('id', $id)->get()->getRowArray();
+        $cb = ['cuenta_bancaria_id' => $l['cuenta_bancaria_id'], 'forma_pago_codigo' => null];
+        $lineas = [];
+        $total = 0.0;
+        $n = 0;
+        foreach ($this->db->table('comprobantes_banco')->where(['lote_id' => $id, 'estado' => 'PAGADO'])->orderBy('id')->get()->getResultArray() as $c) {
+            array_push($lineas, ...$this->lineasBanco($c, true));
+            if ($c['forma_pago_codigo'] === ChequeService::FORMA) {
+                $lineas[] = ['cuenta_id' => $this->cuentaBancoDe($cb), 'debe' => 0, 'haber' => (float) $c['total'], 'detalle' => "{$c['numero']} · {$c['referencia']}"];
+            } else {
+                $total += (float) $c['total'];
+            }
+            $n++;
+        }
+        if (self::r2($total) > 0) {
+            $lineas[] = ['cuenta_id' => $this->cuentaBancoDe($cb), 'debe' => 0, 'haber' => self::r2($total), 'detalle' => $l['referencia'] ? "{$l['numero']} · {$l['referencia']}" : $l['numero']];
+        }
+
+        return ['fecha' => $l['fecha'], 'concepto' => sprintf('Pago grupal %s · %d egreso%s', $l['numero'], $n, $n === 1 ? '' : 's') . ($l['referencia'] ? " · {$l['referencia']}" : ''), 'estab' => null, 'lineas' => $lineas];
+    }
+
     private function pagoProveedor(int $id): array
     {
-        $p = $this->db->table('pagos_proveedor p')->select('p.*, t.numero, t.establecimiento_id, pr.razon_social AS proveedor')->join('transacciones_proveedor t', 't.id = p.transaccion_id')->join('proveedores pr', 'pr.id = t.proveedor_id', 'left')->where('p.id', $id)->get()->getRowArray();
+        $p = $this->db->table('pagos_proveedor p')->select('p.*, t.numero, t.establecimiento_id, pr.razon_social AS proveedor, ch.cuenta_bancaria_id AS cheque_cuenta, ch.numero AS cheque_numero')->join('cheques ch', 'ch.id = p.cheque_id', 'left')->join('transacciones_proveedor t', 't.id = p.transaccion_id')->join('proveedores pr', 'pr.id = t.proveedor_id', 'left')->where('p.id', $id)->get()->getRowArray();
 
         return ['fecha' => $p['fecha'], 'concepto' => "Pago a proveedor {$p['proveedor']} (doc. {$p['numero']})", 'estab' => $p['establecimiento_id'] ? (int) $p['establecimiento_id'] : null, 'lineas' => [
             ['cuenta_id' => $this->cuenta('proveedores'), 'debe' => (float) $p['monto'], 'haber' => 0, 'detalle' => "Documento {$p['numero']}"],
-            ['cuenta_id' => $this->cuentaForma((string) $p['forma_pago_codigo']), 'debe' => 0, 'haber' => (float) $p['monto'], 'detalle' => 'Pago a proveedor'],
+            ['cuenta_id' => $this->cuentaForma((string) $p['forma_pago_codigo'], $p['cheque_cuenta'] ? (int) $p['cheque_cuenta'] : null), 'debe' => 0, 'haber' => (float) $p['monto'], 'detalle' => $p['cheque_numero'] ? "Pago a proveedor · cheque {$p['cheque_numero']}" : 'Pago a proveedor'],
         ]];
     }
 
@@ -225,7 +295,7 @@ class ContabilizacionService
 
     private function plan(int $id): array
     {
-        $m = $this->db->table('plan_movimientos m')->select('m.*, p.numero, p.establecimiento_id')->join('planes_acumulativos p', 'p.id = m.plan_id')->where('m.id', $id)->get()->getRowArray();
+        $m = $this->db->table('plan_movimientos m')->select('m.*, p.numero')->select('COALESCE(m.establecimiento_id, p.establecimiento_id) AS establecimiento_id', false)->join('planes_acumulativos p', 'p.id = m.plan_id')->where('m.id', $id)->get()->getRowArray();
         $caja = $this->cuentaForma((string) $m['forma_pago_codigo'], $m['cuenta_empresa_id'] ? (int) $m['cuenta_empresa_id'] : null);
         $monto = (float) $m['monto'];
         $abono = $m['tipo'] === 'ABONO';
@@ -262,13 +332,106 @@ class ContabilizacionService
         foreach (self::FUENTES as $origen => [$tabla, $fecha, $vigente, $huella]) {
             $sql = "SELECT * FROM (SELECT t.id, ({$vigente}) AS vig, MD5({$huella}) AS huella, {$fecha} AS fecha, a.id AS asiento_id, a.origen_hash AS hash_prev
                       FROM {$tabla} t LEFT JOIN cont_asientos a ON a.origen_tipo = ? AND a.origen_id = t.id AND a.origen_vigente = 1) x
-                    WHERE (x.vig = 1 AND (x.asiento_id IS NULL OR x.hash_prev IS NULL OR x.hash_prev <> x.huella)) OR (x.vig = 0 AND x.asiento_id IS NOT NULL) ORDER BY x.id LIMIT " . (int) $limite;
+                    WHERE ((x.vig = 1 AND (x.asiento_id IS NULL OR x.hash_prev IS NULL OR x.hash_prev <> x.huella)) OR (x.vig = 0 AND x.asiento_id IS NOT NULL))"
+                . ($origen === 'VENTA' ? ' AND x.asiento_id IS NOT NULL' : '') // las ventas nuevas van en el asiento de su caja y día
+                . ' ORDER BY x.id LIMIT ' . (int) $limite;
             foreach ($this->db->query($sql, [$origen])->getResultArray() as $r) {
                 $out[] = ['origen' => $origen, 'id' => (int) $r['id'], 'vigente' => (int) $r['vig'] === 1, 'huella' => (string) $r['huella'], 'fecha' => (string) $r['fecha'], 'asiento_id' => $r['asiento_id'] ? (int) $r['asiento_id'] : null];
             }
         }
 
+        return [...$out, ...$this->candidatosCaja()];
+    }
+
+    /**
+     * Ventas vigentes agrupadas por caja y día, listas para contabilizar: la caja está cerrada o el día ya pasó.
+     * Excluye las facturas que conservan su asiento individual anterior. @return array<string, array{sid: int, fecha: string, huella: string}>
+     */
+    private function gruposCaja(): array
+    {
+        $sql = "SELECT COALESCE(v.sesion_caja_id, 0) AS sid, DATE(v.fecha_emision) AS fecha,
+                    MD5(CONCAT(COUNT(*), '|', SUM(v.importe_total), '|', SUM(v.total_iva), '|', SUM(v.ediciones), '|', SUM(v.id))) AS huella
+                FROM ventas v LEFT JOIN sesiones_caja s ON s.id = v.sesion_caja_id
+                WHERE v.estado = 'EMITIDA'
+                  AND NOT EXISTS (SELECT 1 FROM cont_asientos a WHERE a.origen_tipo = 'VENTA' AND a.origen_id = v.id AND a.origen_vigente = 1)
+                  AND (s.estado = 'CERRADA' OR DATE(v.fecha_emision) < CURDATE())
+                GROUP BY sid, fecha";
+        $g = [];
+        foreach ($this->db->query($sql)->getResultArray() as $r) {
+            $g[$r['sid'] . '|' . $r['fecha']] = ['sid' => (int) $r['sid'], 'fecha' => $r['fecha'], 'huella' => (string) $r['huella']];
+        }
+
+        return $g;
+    }
+
+    /** Asientos de ventas por caja y día que faltan, cambiaron (factura anulada o editada) o quedaron sin ventas. */
+    private function candidatosCaja(): array
+    {
+        $grupos = $this->gruposCaja();
+        $out    = [];
+        $prev   = $this->db->query("SELECT id, origen_tipo, origen_id, origen_hash FROM cont_asientos WHERE origen_tipo LIKE 'CAJA:%' AND origen_vigente = 1")->getResultArray();
+        foreach ($prev as $a) {
+            $fecha = substr($a['origen_tipo'], 5);
+            $k     = $a['origen_id'] . '|' . $fecha;
+            $g     = $grupos[$k] ?? null;
+            if (! $g) { // ya no quedan facturas vigentes ese día en esa caja
+                $out[] = ['origen' => 'CAJA', 'id' => (int) $a['origen_id'], 'clave' => $fecha, 'vigente' => false, 'huella' => '', 'fecha' => $fecha, 'asiento_id' => (int) $a['id']];
+            } elseif ($g['huella'] !== $a['origen_hash']) {
+                $out[] = ['origen' => 'CAJA', 'id' => $g['sid'], 'clave' => $fecha, 'vigente' => true, 'huella' => $g['huella'], 'fecha' => $fecha, 'asiento_id' => (int) $a['id']];
+            }
+            unset($grupos[$k]);
+        }
+        foreach ($grupos as $g) {
+            $out[] = ['origen' => 'CAJA', 'id' => $g['sid'], 'clave' => $g['fecha'], 'vigente' => true, 'huella' => $g['huella'], 'fecha' => $g['fecha'], 'asiento_id' => null];
+        }
+
         return $out;
+    }
+
+    /** Cuentas cuyas líneas se suman en el asiento del día (las de bancos quedan una por cobro, para conciliar con el extracto). */
+    private function cuentasAgregables(): array
+    {
+        return array_map(fn ($k) => $this->cuenta($k), ['caja', 'tarjetas', 'clientes', 'anticipos_clientes', 'ventas', 'ventas_notas', 'iva_ventas', 'costo_ventas', 'inventario']);
+    }
+
+    /** Asiento único de las ventas de una caja en un día: reutiliza el armado por factura y suma las líneas iguales. */
+    private function ventasCaja(int $sesionId, string $fecha): array
+    {
+        $b = $this->db->table('ventas v')->select('v.id, v.numero')->where('v.estado', 'EMITIDA')->where('DATE(v.fecha_emision) = ' . $this->db->escape($fecha), null, false)
+            ->where("NOT EXISTS (SELECT 1 FROM cont_asientos a WHERE a.origen_tipo = 'VENTA' AND a.origen_id = v.id AND a.origen_vigente = 1)", null, false);
+        $sesionId ? $b->where('v.sesion_caja_id', $sesionId) : $b->where('v.sesion_caja_id IS NULL', null, false);
+        $ventas = $b->orderBy('v.id')->get()->getResultArray();
+        if (! $ventas) {
+            throw self::error('No hay ventas vigentes para contabilizar en esa caja y fecha.');
+        }
+        $agreg = array_flip($this->cuentasAgregables());
+        $et = [
+            $this->cuenta('caja') => 'Efectivo cobrado en ventas', $this->cuenta('tarjetas') => 'Cobros con tarjeta', $this->cuenta('clientes') => 'Ventas a crédito',
+            $this->cuenta('anticipos_clientes') => 'Aplicación de anticipos de planes', $this->cuenta('ventas') => 'Ventas del día (facturas)', $this->cuenta('ventas_notas') => 'Ventas del día (notas de venta)', $this->cuenta('iva_ventas') => 'IVA en ventas',
+            $this->cuenta('costo_ventas') => 'Costo de ventas', $this->cuenta('inventario') => 'Salida de inventario',
+        ];
+        $suma = [];
+        $lineas = [];
+        $estab = null;
+        foreach ($ventas as $v) {
+            $a = $this->venta((int) $v['id']);
+            $estab ??= $a['estab'];
+            foreach ($a['lineas'] as $l) {
+                if (! isset($agreg[$l['cuenta_id']])) {
+                    $lineas[] = $l; // cobros por banco, uno por factura
+                    continue;
+                }
+                $k = $l['cuenta_id'] . '|' . ((float) $l['debe'] > 0 ? 'D' : 'H');
+                $suma[$k] ??= ['cuenta_id' => $l['cuenta_id'], 'debe' => 0.0, 'haber' => 0.0, 'detalle' => $et[$l['cuenta_id']] ?? 'Ventas'];
+                $suma[$k]['debe']  = self::r2($suma[$k]['debe'] + (float) $l['debe']);
+                $suma[$k]['haber'] = self::r2($suma[$k]['haber'] + (float) $l['haber']);
+            }
+        }
+        $caja = $sesionId ? $this->db->table('sesiones_caja s')->select('pe.codigo AS punto, e.codigo AS estab')->join('puntos_emision pe', 'pe.id = s.punto_emision_id')->join('establecimientos e', 'e.id = pe.establecimiento_id')->where('s.id', $sesionId)->get()->getRowArray() : null;
+        $n = count($ventas);
+        $concepto = sprintf('Ventas del día %s%s · %d comprobante%s (%s a %s)', date('d/m/Y', strtotime($fecha)), $caja ? " · caja #{$sesionId} ({$caja['estab']}-{$caja['punto']})" : '', $n, $n === 1 ? '' : 's', $ventas[0]['numero'], $ventas[$n - 1]['numero']);
+
+        return ['fecha' => $fecha, 'concepto' => $concepto, 'estab' => $estab, 'lineas' => [...array_values($suma), ...$lineas]];
     }
 
     /** Huella (md5) actual del documento, la que se guarda en el asiento para detectar ediciones. */
@@ -292,14 +455,16 @@ class ContabilizacionService
             try {
                 $this->db->transException(true)->transStart();
                 if ($c['asiento_id']) {
-                    $this->cont->reversar($this->cont->asiento($c['asiento_id']), date('Y-m-d'), ($c['vigente'] ? 'Corrección' : 'Anulación') . ' del documento ' . $c['origen'] . ' #' . $c['id'], $usuarioId);
+                    $doc = $c['origen'] === 'CAJA' ? "de ventas de la caja #{$c['id']} del {$c['clave']}" : 'del documento ' . $c['origen'] . ' #' . $c['id'];
+                    $this->cont->reversar($this->cont->asiento($c['asiento_id']), date('Y-m-d'), ($c['vigente'] ? 'Corrección' : 'Anulación') . ' ' . $doc, $usuarioId);
                     $res['reversados']++;
                 }
                 if ($c['vigente']) {
-                    $a = $this->armar($c['origen'], $c['id']);
+                    $caja = $c['origen'] === 'CAJA';
+                    $a = $caja ? $this->ventasCaja($c['id'], $c['clave']) : $this->armar($c['origen'], $c['id']);
                     $this->cont->crearAsiento([
-                        'fecha' => $a['fecha'], 'concepto' => $a['concepto'], 'tipo' => 'AUTOMATICO', 'origen_tipo' => $c['origen'], 'origen_id' => $c['id'],
-                        'origen_hash' => $this->huellaCruda($c['origen'], $c['id']), 'establecimiento_id' => $a['estab'], 'usuario_id' => $usuarioId,
+                        'fecha' => $a['fecha'], 'concepto' => $a['concepto'], 'tipo' => 'AUTOMATICO', 'origen_tipo' => $caja ? 'CAJA:' . $c['clave'] : $c['origen'], 'origen_id' => $c['id'],
+                        'origen_hash' => $caja ? $c['huella'] : $this->huellaCruda($c['origen'], $c['id']), 'establecimiento_id' => $a['estab'], 'usuario_id' => $usuarioId,
                     ], $a['lineas']);
                     $res['creados']++;
                 }

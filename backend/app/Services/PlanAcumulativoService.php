@@ -58,11 +58,13 @@ class PlanAcumulativoService
             ->whereIn('p.id', array_keys($cantidades))->where('p.activo', 1)->get()->getResultArray() as $p) {
             $productos[$p['id']] = $p;
         }
+        // Vendedor que concreta el plan: mismas reglas que en una venta (modo EMPLEADO exige un empleado con cargo de vendedor)
+        $vendedor = (new VentaService())->resolverVendedor($in, $usuario, $this->db->table('empresa')->where('id', 1)->get()->getRowArray());
         $this->db->transException(true)->transStart();
         try {
         $ahora = date('Y-m-d H:i:s');
         $this->db->table('planes_acumulativos')->insert([
-            'cliente_id' => $cliente['id'], 'usuario_id' => $usuario['id'], 'establecimiento_id' => InventarioService::establecimientoDe($usuario) ?: null, 'fecha' => $ahora, 'estado' => 'ACTIVO',
+            'cliente_id' => $cliente['id'], 'usuario_id' => $usuario['id'], 'vendedor_empleado_id' => $vendedor['empleado_id'], 'vendedor_nombre' => $vendedor['nombre'], 'establecimiento_id' => InventarioService::establecimientoDe($usuario) ?: null, 'fecha' => $ahora, 'estado' => 'ACTIVO',
             'precio_congelado' => array_key_exists('precio_congelado', $in) ? (int) (bool) $in['precio_congelado'] : 1,
             'observaciones' => ($o = trim((string) ($in['observaciones'] ?? ''))) !== '' ? mb_substr($o, 0, 300) : null, 'created_at' => $ahora, 'updated_at' => $ahora,
         ]);
@@ -187,7 +189,7 @@ class PlanAcumulativoService
             $ahora = date('Y-m-d H:i:s');
             $this->db->table('plan_movimientos')->insert([
                 'plan_id' => $planId, 'tipo' => 'ABONO', 'estado' => 'REGISTRADO', 'fecha' => $ahora, 'monto' => $monto, 'forma_pago_codigo' => $d['forma']['codigo'],
-                'sesion_caja_id' => $sesion['id'], 'usuario_id' => $usuario['id'],
+                'sesion_caja_id' => $sesion['id'], 'establecimiento_id' => InventarioService::establecimientoDeSesion($sesion, $usuario), 'usuario_id' => $usuario['id'],
                 'observaciones' => ($o = trim((string) ($in['observaciones'] ?? ''))) !== '' ? mb_substr($o, 0, 300) : null, 'created_at' => $ahora, 'updated_at' => $ahora,
             ] + ($d['documento'] ?? []) + ($d['tarjeta'] ?? []));
             $movId = (int) $this->db->insertID();
@@ -263,7 +265,10 @@ class PlanAcumulativoService
             $ventaIn = [
                 'cliente_id' => (int) $plan['cliente_id'], 'items' => $items, 'pagos' => $in['pagos'] ?? [],
                 'observaciones' => mb_substr(trim("Plan acumulativo {$plan['numero']}. " . (string) ($in['observaciones'] ?? '')), 0, 300),
-                'orden_compra' => $in['orden_compra'] ?? null, 'vendedor_empleado_id' => $in['vendedor_empleado_id'] ?? null, 'vendedor_nombre' => $in['vendedor_nombre'] ?? null,
+                'orden_compra' => $in['orden_compra'] ?? null,
+            // sin vendedor indicado, la factura conserva al que concretó el plan
+            'vendedor_empleado_id' => ($in['vendedor_empleado_id'] ?? null) ?: (empty($in['vendedor_nombre']) ? $plan['vendedor_empleado_id'] : null),
+            'vendedor_nombre' => ($in['vendedor_nombre'] ?? null) ?: (empty($in['vendedor_empleado_id']) ? $plan['vendedor_nombre'] : null),
             ];
             $venta = (new VentaService())->emitir($ventaIn, $usuario, ['id' => $planId, 'abonos' => $abonos]);
 
@@ -305,7 +310,7 @@ class PlanAcumulativoService
     public function obtener(int $id): ?array
     {
         $p = $this->db->table('planes_acumulativos p')
-            ->select('p.*, c.razon_social AS cliente, c.identificacion, c.tipo_identificacion, u.nombre AS usuario')
+            ->select('p.*, c.razon_social AS cliente, c.identificacion, c.tipo_identificacion, u.nombre AS usuario, p.vendedor_nombre AS vendedor')
             ->join('clientes c', 'c.id = p.cliente_id')->join('usuarios u', 'u.id = p.usuario_id')->where('p.id', $id)->get()->getRowArray();
         if (! $p) {
             return null;
@@ -324,7 +329,7 @@ class PlanAcumulativoService
             $d['precio_minimo'] = $prod ? Precios::minimoEfectivo($prod, Precios::margenMinimo()) : null; // sin IVA
         }
         unset($d);
-        $p['facturas'] = $this->db->query("SELECT v.id, v.numero, v.fecha_emision, v.importe_total, v.estado, v.usuario_id, v.vendedor_empleado_id,
+        $p['facturas'] = $this->db->query("SELECT v.id, v.numero, v.fecha_emision, v.importe_total, v.estado, v.usuario_id, v.vendedor_empleado_id, (SELECT e.id FROM establecimientos e WHERE e.codigo = v.establecimiento) AS establecimiento_id,
             (SELECT COALESCE(SUM(vp.total), 0) FROM venta_pagos vp WHERE vp.venta_id = v.id AND vp.plan_abono_id IS NOT NULL) AS pagado_con_plan
             FROM ventas v WHERE v.plan_id = ? ORDER BY v.id", [$id])->getResultArray();
         $p['acumulado']  = $this->abonado($id);

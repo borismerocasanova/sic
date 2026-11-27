@@ -129,7 +129,7 @@ class CreditoService
         $ahora = date('Y-m-d H:i:s');
         $this->db->table('cobros_cliente')->insert([
             'cuenta_id' => $cta['id'], 'cliente_id' => $cta['cliente_id'], 'tipo' => 'NOTA_CREDITO', 'fecha' => date('Y-m-d'), 'monto' => $aplica, 'nota_credito_id' => $notaId,
-            'observaciones' => 'Nota de crédito', 'usuario_id' => $usuarioId, 'estado' => 'REGISTRADO', 'created_at' => $ahora, 'updated_at' => $ahora,
+            'observaciones' => 'Nota de crédito', 'establecimiento_id' => InventarioService::establecimientoDe($this->db->table('usuarios')->where('id', $usuarioId)->get()->getRowArray() ?? ['id' => $usuarioId]), 'usuario_id' => $usuarioId, 'estado' => 'REGISTRADO', 'created_at' => $ahora, 'updated_at' => $ahora,
         ]);
         $this->recalcular((int) $cta['id']);
     }
@@ -189,7 +189,7 @@ class CreditoService
                 $this->db->table('cobros_cliente')->insert([
                     'cuenta_id' => $c['id'], 'cliente_id' => $clienteId, 'lote' => $lote, 'tipo' => 'COBRO', 'fecha' => date('Y-m-d', strtotime($fecha)), 'monto' => $x,
                     'forma_pago_codigo' => $codigo, 'referencia' => mb_substr(trim((string) ($in['referencia'] ?? '')), 0, 100) ?: null,
-                    'observaciones' => mb_substr(trim((string) ($in['observaciones'] ?? '')), 0, 300) ?: null, 'sesion_caja_id' => $sesion['id'] ?? null,
+                    'observaciones' => mb_substr(trim((string) ($in['observaciones'] ?? '')), 0, 300) ?: null, 'sesion_caja_id' => $sesion['id'] ?? null, 'establecimiento_id' => InventarioService::establecimientoDeSesion($sesion, $usuario),
                     'usuario_id' => $usuario['id'], 'estado' => 'REGISTRADO', 'created_at' => $ahora, 'updated_at' => $ahora,
                 ] + $detalle);
                 $primerId ??= (int) $this->db->insertID();
@@ -251,7 +251,7 @@ class CreditoService
             $this->db->table('cobros_cliente')->insert([
                 'cuenta_id' => $cuentaId, 'cliente_id' => $c['cliente_id'], 'tipo' => 'RETENCION', 'fecha' => date('Y-m-d', strtotime($fecha)), 'monto' => $monto,
                 'ret_numero' => $numero, 'ret_autorizacion' => $aut ?: null, 'ret_renta' => $renta, 'ret_iva' => $iva,
-                'observaciones' => 'Retención recibida', 'usuario_id' => $usuario['id'], 'estado' => 'REGISTRADO', 'created_at' => $ahora, 'updated_at' => $ahora,
+                'observaciones' => 'Retención recibida', 'establecimiento_id' => InventarioService::establecimientoDe($usuario), 'usuario_id' => $usuario['id'], 'estado' => 'REGISTRADO', 'created_at' => $ahora, 'updated_at' => $ahora,
             ]);
             $id = (int) $this->db->insertID();
             $this->recalcular($cuentaId);

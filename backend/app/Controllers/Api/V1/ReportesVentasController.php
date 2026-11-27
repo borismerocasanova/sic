@@ -176,6 +176,187 @@ class ReportesVentasController extends BaseApi
     }
 
     /**
+     * Detalle de una factura anulada o editada (para desplegar en el reporte):
+     *  - anulada: los datos que tenía (cliente, totales, productos, pagos, vendedor, motivo, quién y cuándo);
+     *  - editada: cada edición con su motivo y lo que cambió (cabecera, productos y pagos), comparando cada versión con la siguiente.
+     */
+    public function anulacionDetalle($id = null)
+    {
+        if (! $this->permitido()) {
+            return $this->respond(['mensaje' => 'Este reporte está disponible para gerencia y supervisión general.'], 403);
+        }
+        $db = db_connect();
+        $v  = $db->table('ventas v')->select('v.*, c.razon_social AS cliente, c.identificacion, us.nombre AS cajero, ua.nombre AS anulada_por_nombre, ue.nombre AS editada_por_nombre, e.nombre AS agencia')
+            ->join('clientes c', 'c.id = v.cliente_id')->join('usuarios us', 'us.id = v.usuario_id')->join('puntos_emision pe', 'pe.id = v.punto_emision_id')->join('establecimientos e', 'e.id = pe.establecimiento_id')
+            ->join('usuarios ua', 'ua.id = v.anulada_por', 'left')->join('usuarios ue', 'ue.id = v.editada_por', 'left')->where('v.id', (int) $id)->get()->getRowArray();
+        if (! $v) {
+            return $this->failNotFound('Factura no encontrada.');
+        }
+        $formas = array_column($db->table('formas_pago')->select('codigo, nombre')->get()->getResultArray(), 'nombre', 'codigo');
+        $actual = ['venta' => $v, 'detalles' => $db->table('venta_detalles')->where('venta_id', $v['id'])->orderBy('id')->get()->getResultArray(), 'pagos' => $db->table('venta_pagos')->where('venta_id', $v['id'])->orderBy('id')->get()->getResultArray()];
+
+        $out = ['id' => (int) $v['id'], 'numero' => $v['numero'], 'estado' => $v['estado'], 'ediciones' => [], 'anulacion' => null, 'factura' => null];
+        if ($v['estado'] === 'ANULADA') {
+            $out['anulacion'] = ['fecha' => $v['anulada_at'], 'por' => $v['anulada_por_nombre'], 'motivo' => $v['motivo_anulacion']];
+            $out['factura'] = $this->instantanea($actual, $formas);
+        }
+        if ((int) $v['ediciones'] > 0 || $v['estado'] !== 'ANULADA') {
+            $filas = $db->table('venta_ediciones e')->select('e.*, u.nombre AS usuario')->join('usuarios u', 'u.id = e.usuario_id', 'left')->where('e.venta_id', $v['id'])->orderBy('e.id')->get()->getResultArray();
+            $clientes = [];
+            $nombreCliente = function ($cid) use ($db, &$clientes) {
+                return $clientes[$cid] ??= ($db->table('clientes')->select('razon_social')->where('id', (int) $cid)->get()->getRow('razon_social') ?? "#{$cid}");
+            };
+            $estados = [];
+            foreach ($filas as $f) {
+                $estados[] = json_decode((string) $f['antes'], true) ?: [];
+            }
+            $estados[] = $actual; // la versión vigente cierra la cadena
+            foreach ($filas as $i => $f) {
+                $out['ediciones'][] = [
+                    'fecha' => $f['created_at'], 'por' => $f['usuario'], 'motivo' => $f['motivo'],
+                    'cambios' => self::diferencias($estados[$i], $estados[$i + 1], $formas, $nombreCliente),
+                ];
+            }
+            $out['ediciones'] = array_reverse($out['ediciones']); // la más reciente primero
+        }
+
+        return $this->respond($out);
+    }
+
+    private static function conIva(float $v, float $tarifa): float
+    {
+        return round($v * (1 + $tarifa / 100), 2);
+    }
+
+    /** Subtotal y descuento de una factura con IVA incluido (antes del descuento: subtotal − descuento = total). */
+    private static function totalesConIva(array $detalles): array
+    {
+        $sub = $desc = 0.0;
+        foreach ($detalles as $d) {
+            $t = (float) ($d['tarifa'] ?? 0);
+            $dc = self::conIva((float) $d['descuento'], $t);
+            $desc += $dc;
+            $sub  += round((float) $d['base_imponible'] + (float) $d['valor_iva'], 2) + $dc;
+        }
+
+        return ['subtotal_con_iva' => round($sub, 2), 'descuento_con_iva' => round($desc, 2)];
+    }
+
+    /** Datos de una factura tal como estaba (para las anuladas). */
+    private function instantanea(array $e, array $formas): array
+    {
+        $v = $e['venta'];
+
+        return [
+            'fecha_emision' => $v['fecha_emision'], 'cliente' => $v['cliente'] ?? null, 'identificacion' => $v['identificacion'] ?? null, 'cajero' => $v['cajero'] ?? null, 'agencia' => $v['agencia'] ?? null,
+            'vendedor' => $v['vendedor_nombre'] ?? null, 'observaciones' => $v['observaciones'] ?? null, 'orden_compra' => $v['orden_compra_numero'] ?? null,
+            'total_sin_impuestos' => (float) $v['total_sin_impuestos'], 'total_descuento' => (float) $v['total_descuento'], 'total_iva' => (float) $v['total_iva'], 'importe_total' => (float) $v['importe_total'],
+        ] + self::totalesConIva($e['detalles']) + [
+            // precios y descuentos con IVA, como se ven en el punto de venta
+            'detalles' => array_map(static fn ($d) => [
+                'codigo' => $d['codigo'], 'descripcion' => $d['descripcion'], 'cantidad' => (float) $d['cantidad'], 'precio_unitario' => self::conIva((float) $d['precio_unitario'], (float) ($d['tarifa'] ?? 0)),
+                'descuento' => self::conIva((float) $d['descuento'], (float) ($d['tarifa'] ?? 0)), 'descuento_pct' => (float) ($d['descuento_pct'] ?? 0), 'total' => round((float) $d['base_imponible'] + (float) $d['valor_iva'], 2),
+            ], $e['detalles']),
+            'pagos' => array_map(static fn ($p) => ['forma' => $formas[$p['forma_pago_codigo']] ?? $p['forma_pago_codigo'], 'total' => (float) $p['total'], 'credito' => (int) ($p['credito'] ?? 0) === 1], $e['pagos']),
+        ];
+    }
+
+    /**
+     * Qué cambió entre dos versiones de una factura. Cada cambio: {tipo, titulo, antes, despues}.
+     * tipo: campo | producto_agregado | producto_quitado | producto_modificado | pago_agregado | pago_quitado | pago_modificado
+     */
+    public static function diferencias(array $antes, array $despues, array $formas, callable $nombreCliente): array
+    {
+        $c = [];
+        $a = ($antes['venta'] ?? []) + self::totalesConIva($antes['detalles'] ?? []);
+        $d = ($despues['venta'] ?? []) + self::totalesConIva($despues['detalles'] ?? []);
+        $campos = [
+            'vendedor_nombre' => 'Vendedor', 'observaciones' => 'Observaciones', 'orden_compra_numero' => 'Orden de compra',
+            'subtotal_con_iva' => 'Subtotal (con IVA)', 'descuento_con_iva' => 'Descuento total (con IVA)', 'total_iva' => 'IVA incluido', 'importe_total' => 'Total',
+        ];
+        if (($a['cliente_id'] ?? null) != ($d['cliente_id'] ?? null)) {
+            $c[] = ['tipo' => 'campo', 'titulo' => 'Cliente', 'antes' => $nombreCliente($a['cliente_id'] ?? 0), 'despues' => $nombreCliente($d['cliente_id'] ?? 0)];
+        }
+        foreach ($campos as $k => $t) {
+            $x = $a[$k] ?? null;
+            $y = $d[$k] ?? null;
+            $num = str_starts_with($k, 'total_') || str_ends_with($k, '_con_iva') || $k === 'importe_total';
+            if ($num ? abs((float) $x - (float) $y) > 0.004 : trim((string) $x) !== trim((string) $y)) {
+                $c[] = ['tipo' => 'campo', 'titulo' => $t, 'antes' => $num ? (float) $x : ($x ?: null), 'despues' => $num ? (float) $y : ($y ?: null), 'dinero' => $num];
+            }
+        }
+
+        // Productos: se emparejan por producto (y por orden si se repite)
+        $porProducto = static function (array $filas): array {
+            $o = [];
+            foreach ($filas as $f) {
+                $o[(int) $f['producto_id']][] = $f;
+            }
+
+            return $o;
+        };
+        $pa = $porProducto($antes['detalles'] ?? []);
+        $pd = $porProducto($despues['detalles'] ?? []);
+        $linea = static fn ($f) => ['cantidad' => (float) $f['cantidad'], 'precio_unitario' => self::conIva((float) $f['precio_unitario'], (float) ($f['tarifa'] ?? 0)), 'descuento_pct' => round((float) ($f['descuento_pct'] ?? 0), 2), 'descuento' => self::conIva((float) $f['descuento'], (float) ($f['tarifa'] ?? 0)), 'total' => round((float) $f['base_imponible'] + (float) $f['valor_iva'], 2)];
+        foreach ($pa as $pid => $filas) {
+            foreach ($filas as $i => $f) {
+                $g = $pd[$pid][$i] ?? null;
+                $nombre = trim("{$f['codigo']} · {$f['descripcion']}", ' ·');
+                if (! $g) {
+                    $c[] = ['tipo' => 'producto_quitado', 'titulo' => $nombre, 'antes' => $linea($f), 'despues' => null];
+                    continue;
+                }
+                $l1 = $linea($f);
+                $l2 = $linea($g);
+                $dif = array_keys(array_filter($l1, static fn ($v, $k) => abs($v - $l2[$k]) > 0.004, ARRAY_FILTER_USE_BOTH));
+                if ($dif) {
+                    $c[] = ['tipo' => 'producto_modificado', 'titulo' => $nombre, 'antes' => $l1, 'despues' => $l2, 'campos' => $dif];
+                }
+            }
+        }
+        foreach ($pd as $pid => $filas) {
+            foreach ($filas as $i => $g) {
+                if (! isset($pa[$pid][$i])) {
+                    $c[] = ['tipo' => 'producto_agregado', 'titulo' => trim("{$g['codigo']} · {$g['descripcion']}", ' ·'), 'antes' => null, 'despues' => $linea($g)];
+                }
+            }
+        }
+
+        // Pagos: por forma de pago (y por orden si se repite)
+        $porForma = static function (array $filas): array {
+            $o = [];
+            foreach ($filas as $f) {
+                $o[$f['forma_pago_codigo']][] = $f;
+            }
+
+            return $o;
+        };
+        $fa = $porForma($antes['pagos'] ?? []);
+        $fd = $porForma($despues['pagos'] ?? []);
+        $pago = static fn ($p) => ['total' => (float) $p['total'], 'credito' => (int) ($p['credito'] ?? 0) === 1];
+        foreach ($fa as $codigo => $filas) {
+            foreach ($filas as $i => $p) {
+                $q = $fd[$codigo][$i] ?? null;
+                $n = $formas[$codigo] ?? $codigo;
+                if (! $q) {
+                    $c[] = ['tipo' => 'pago_quitado', 'titulo' => $n, 'antes' => $pago($p), 'despues' => null];
+                } elseif (abs((float) $p['total'] - (float) $q['total']) > 0.004 || $pago($p)['credito'] !== $pago($q)['credito']) {
+                    $c[] = ['tipo' => 'pago_modificado', 'titulo' => $n, 'antes' => $pago($p), 'despues' => $pago($q)];
+                }
+            }
+        }
+        foreach ($fd as $codigo => $filas) {
+            foreach ($filas as $i => $q) {
+                if (! isset($fa[$codigo][$i])) {
+                    $c[] = ['tipo' => 'pago_agregado', 'titulo' => $formas[$codigo] ?? $codigo, 'antes' => null, 'despues' => $pago($q)];
+                }
+            }
+        }
+
+        return $c;
+    }
+
+    /**
      * Productos más vendidos con su stock actual: ?desde= &hasta= &establecimiento_id= &q= &orden=importe|cantidad|stock_asc|stock_desc &limit= (máx. 100) &formato=csv
      * Importe sin IVA de facturas emitidas (no anuladas); no descuenta las devoluciones por nota de crédito.
      * Con agencia filtrada, el stock es el de esa agencia; sin filtro, el total de la empresa.

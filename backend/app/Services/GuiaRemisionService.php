@@ -29,6 +29,9 @@ class GuiaRemisionService
         if (! $v || (\App\Libraries\Auth::limitadoAPropias($usuario, 'cajero') && (int) $v['usuario_id'] !== (int) $usuario['id'])) {
             throw self::error('Factura no encontrada.', 404);
         }
+        if ($v['tipo_comprobante'] === VentaService::TIPO_NOTA_VENTA) {
+            throw self::error('La guía de remisión se emite sobre facturas: una nota de venta no es documento de sustento.', 409);
+        }
         $ce  = $this->db->table('comprobantes_electronicos')->where('venta_id', $ventaId)->get()->getRowArray() ?? [];
         $est = $this->establecimiento($usuario);
         $guiadas = $this->cantidadesGuiadas($ventaId);

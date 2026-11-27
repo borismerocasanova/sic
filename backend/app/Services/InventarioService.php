@@ -116,6 +116,19 @@ class InventarioService
         ]);
     }
 
+    /** Agencia de una sesión de caja (donde se recibe un pago); sin sesión, la agencia donde opera el usuario. */
+    public static function establecimientoDeSesion(?array $sesion, array $usuario): int
+    {
+        if ($sesion && ! empty($sesion['punto_emision_id'])) {
+            $r = db_connect()->table('puntos_emision')->select('establecimiento_id')->where('id', (int) $sesion['punto_emision_id'])->get()->getRowArray();
+            if ($r) {
+                return (int) $r['establecimiento_id'];
+            }
+        }
+
+        return self::establecimientoDe($usuario);
+    }
+
     /**
      * Establecimiento donde opera el usuario: el de la caja que tiene abierta (puede cambiar de agencia al abrir otra caja);
      * si no hay caja abierta (p. ej. vendedores), el de su punto de emisión asignado; si no, el primer establecimiento activo.

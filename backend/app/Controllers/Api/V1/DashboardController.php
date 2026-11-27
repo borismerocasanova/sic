@@ -37,7 +37,8 @@ class DashboardController extends BaseApi
             [date('Y-m-01 00:00:00')]
         )->getResultArray();
         $pendientes = $db->table('comprobantes_electronicos ce')->join('ventas v', 'v.id = ce.venta_id', 'left')->join('notas_credito nc', 'nc.id = ce.nota_credito_id', 'left')->join('retenciones r', 'r.id = ce.retencion_id', 'left')->join('guias_remision gr', 'gr.id = ce.guia_remision_id', 'left')
-            ->whereIn('ce.estado', ['PENDIENTE', 'ERROR', 'DEVUELTO', 'NO_AUTORIZADO']);
+            // mismo criterio que la lista «pendientes» de Comprobantes: no autorizados y de documentos vigentes (los anulados no se envían)
+            ->where('ce.estado !=', 'AUTORIZADO')->where("COALESCE(v.estado, r.estado, gr.estado, 'EMITIDA') = 'EMITIDA'", null, false);
         if ($c = \App\Libraries\Auth::condicionPunto($u, 'COALESCE(v.punto_emision_id, nc.punto_emision_id, r.punto_emision_id, gr.punto_emision_id)')) {
             $pendientes->where($c, null, false);
         }

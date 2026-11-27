@@ -12,7 +12,7 @@ class PlanesAcumulativosController extends BaseApi
     {
         [$limit, $offset, $pagina] = $this->paginar();
         $b = db_connect()->table('planes_acumulativos p')
-            ->select("p.id, p.numero, p.fecha, p.estado, p.total_referencial, c.razon_social AS cliente, c.identificacion, 
+            ->select("p.id, p.numero, p.fecha, p.estado, p.total_referencial, p.vendedor_nombre AS vendedor, c.razon_social AS cliente, c.identificacion, 
                 (SELECT COALESCE(SUM(CASE WHEN m.tipo = 'ABONO' THEN m.monto ELSE -m.monto END), 0) FROM plan_movimientos m WHERE m.plan_id = p.id AND m.estado = 'REGISTRADO') AS acumulado,
                 (SELECT COALESCE(SUM(vp.total), 0) FROM venta_pagos vp JOIN ventas v ON v.id = vp.venta_id WHERE v.plan_id = p.id AND v.estado = 'EMITIDA' AND vp.plan_abono_id IS NOT NULL) AS aplicado,
                 (SELECT COUNT(*) FROM ventas v WHERE v.plan_id = p.id AND v.estado = 'EMITIDA') AS num_facturas", false)
@@ -22,7 +22,7 @@ class PlanesAcumulativosController extends BaseApi
             $b->where('p.estado', $e);
         }
         if ($q = trim((string) $this->request->getGet('q'))) {
-            $b->groupStart()->like('p.numero', $q)->orLike('c.razon_social', $q)->orLike('c.identificacion', $q)->groupEnd();
+            $b->groupStart()->like('p.numero', $q)->orLike('c.razon_social', $q)->orLike('c.identificacion', $q)->orLike('p.vendedor_nombre', $q)->groupEnd();
         }
         $total = $b->countAllResults(false);
 

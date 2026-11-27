@@ -25,6 +25,14 @@ class Modulos
             'nombre' => 'Compras y gastos', 'descripcion' => 'Facturas de proveedores, gastos, retenciones, cuentas por pagar y sus reportes.',
             'requiere' => ['inventario'], 'prefijos' => ['compras', 'proveedores', 'retenciones', 'retencion-conceptos', 'categorias-gasto', 'reportes'],
         ],
+        'notas_venta' => [
+            'nombre' => 'Notas de venta', 'descripcion' => 'Notas de venta: documento interno sin factura electrónica ni envío al SRI, con su propio formulario, numeración y cuenta de ingresos. No entra al ATS.',
+            'requiere' => ['facturacion'], 'prefijos' => [],
+        ],
+        'entregas' => [
+            'nombre' => 'Entregas e instalaciones', 'descripcion' => 'Control de entrega de cada venta con el número de serie de cada artículo, y agenda de instalaciones con los instaladores registrados.',
+            'requiere' => ['facturacion'], 'prefijos' => ['entregas', 'instalaciones', 'instaladores'],
+        ],
         'contabilidad' => [
             'nombre' => 'Contabilidad', 'descripcion' => 'Plan de cuentas, asientos automáticos de ventas, compras, cobros y pagos, libro diario y mayor, estados financieros, períodos y cierre del ejercicio, centros de costo y conciliación bancaria.',
             'requiere' => [], 'prefijos' => ['contabilidad', 'conciliacion-bancaria'],

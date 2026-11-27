@@ -492,10 +492,14 @@ class ConciliacionBancariaService
             $this->alDia($usuarioId);
             $cc = $this->cuentaContable((int) $m['cuenta_empresa_id']);
             $porOrigen = ['VENTA' => [], 'PLAN' => [], 'COBRO' => []];
+            $detallesVenta = []; // las ventas nuevas van en el asiento de su caja y día: sus cobros por banco se reconocen por el detalle de la línea
             foreach ($filas as $c) {
                 if ($c['origen'] === 'VENTA') {
                     $v = $this->db->table('venta_pagos')->select('venta_id')->where('id', (int) $c['origen_id'])->get()->getRow('venta_id');
-                    $v && $porOrigen['VENTA'][] = (int) $v;
+                    if ($v) {
+                        $porOrigen['VENTA'][] = (int) $v;
+                        $detallesVenta[] = 'Cobro factura ' . $this->db->table('ventas')->select('numero')->where('id', (int) $v)->get()->getRow('numero');
+                    }
                 } elseif ($c['origen'] === 'PLAN') {
                     $porOrigen['PLAN'][] = (int) $c['origen_id'];
                 } else {
@@ -507,7 +511,10 @@ class ConciliacionBancariaService
             $libres = $this->lineasLibre((int) $cc['id'], null, null, null, 100000);
             $propias = [];
             foreach ($libres as $l) {
-                if ($l['tipo'] === 'AUTOMATICO' && in_array((int) $l['origen_id'], $porOrigen[$l['origen_tipo']] ?? [], true)) {
+                if ($l['tipo'] !== 'AUTOMATICO') {
+                    continue;
+                }
+                if (in_array((int) $l['origen_id'], $porOrigen[$l['origen_tipo']] ?? [], true) || (str_starts_with((string) $l['origen_tipo'], 'CAJA:') && in_array($l['detalle'], $detallesVenta, true))) {
                     $propias[] = $l;
                 }
             }
